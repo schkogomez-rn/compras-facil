@@ -1,22 +1,18 @@
 /**
  * Arquivo: src/screens/MercadosScreen.js
- * Papel na arquitetura: Aba da Sprint 2 que lista supermercados de Natal/RN (carregados
- * do Supabase quando configurado ou dos dados locais de exemplo), permite filtrar por
- * bairro e abrir a rota no aplicativo de mapas com Linking.openURL.
- * Conceitos demonstrados: FlatList com pull-to-refresh, filtro dinâmico com useMemo,
- * Linking.openURL multiplataforma (Platform.OS) e ListEmptyComponent com EstadoVazio.
+ * Papel na arquitetura: Aba de Mercados (Natal/RN) com visualização limpa em lista
+ * exibindo nome e bairro, filtro por bairro, busca rápida e navegação ao toque para
+ * a tela de DetalheMercado (com informações completas, rota no mapa e edição).
  */
 
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   FlatList,
-  Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,52 +20,56 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { EstadoVazio } from '../components/EstadoVazio';
 import { useCompras } from '../context/ComprasContext';
 import { AVISO_DADOS_EXEMPLO } from '../data/mercadosNatal';
-import { bordas, cores, espacamentos, TAMANHO_MINIMO_TOQUE, tipografia } from '../theme';
+import {
+  bordas,
+  cores,
+  espacamentos,
+  TAMANHO_MINIMO_TOQUE,
+  tipografia,
+} from '../theme';
 
 export function MercadosScreen({ navigation }) {
   const { mercados, mercadosVemDaNuvem, sincronizando, sincronizarComNuvem } = useCompras();
   const [bairroSelecionado, setBairroSelecionado] = useState('Todos');
+  const [busca, setBusca] = useState('');
 
-  // Deriva os chips de bairro dinamicamente — novos bairros cadastrados no Supabase aparecem sozinhos.
+  // Deriva os chips de bairro dinamicamente — novos bairros ou edições aparecem automaticamente.
   const bairrosDisponiveis = useMemo(
-    () => ['Todos', ...Array.from(new Set(mercados.map((mercado) => mercado.bairro)))],
+    () => [
+      'Todos',
+      ...Array.from(new Set(mercados.map((mercado) => mercado.bairro).filter(Boolean))).sort(
+        (a, b) => a.localeCompare(b, 'pt-BR')
+      ),
+    ],
     [mercados]
   );
 
-  // CONCEITO: useMemo — recalcula a filtragem apenas quando o bairro ou a lista de mercados muda.
+  // CONCEITO: useMemo — recalcula a filtragem apenas quando o bairro, a busca ou a lista mudar.
   const mercadosFiltrados = useMemo(() => {
-    if (bairroSelecionado === 'Todos') {
-      return mercados;
+    const porBairro =
+      bairroSelecionado === 'Todos'
+        ? mercados
+        : mercados.filter((mercado) => mercado.bairro === bairroSelecionado);
+
+    const termo = busca.trim().toLowerCase();
+    if (!termo) {
+      return porBairro;
     }
-    return mercados.filter((mercado) => mercado.bairro === bairroSelecionado);
-  }, [bairroSelecionado, mercados]);
 
-  async function abrirComoChegar(mercado) {
-    const buscaCodificada = encodeURIComponent(`${mercado.nome}, ${mercado.endereco}`);
+    return porBairro.filter(
+      (mercado) =>
+        (mercado.nome || '').toLowerCase().includes(termo) ||
+        (mercado.bairro || '').toLowerCase().includes(termo) ||
+        (mercado.rede || '').toLowerCase().includes(termo)
+    );
+  }, [bairroSelecionado, busca, mercados]);
 
-    // CONCEITO: Compatibilidade Android e iOS com Platform.OS — usa Apple Maps no iOS
-    // e Google Maps no Android, com fallback seguro para navegador.
-    const urlMapa = Platform.select({
-      ios: `maps:0,0?q=${buscaCodificada}@${mercado.latitude},${mercado.longitude}`,
-      android: `geo:${mercado.latitude},${mercado.longitude}?q=${buscaCodificada}`,
-      default: `https://www.google.com/maps/search/?api=1&query=${buscaCodificada}`,
-    });
-
-    const urlWebFallback = `https://www.google.com/maps/search/?api=1&query=${buscaCodificada}`;
-
-    try {
-      const podeAbrirNativo = await Linking.canOpenURL(urlMapa);
-      await Linking.openURL(podeAbrirNativo ? urlMapa : urlWebFallback);
-    } catch (erro) {
-      Alert.alert(
-        'Não foi possível abrir o mapa',
-        'Verifique se há um aplicativo de mapas ou navegador instalado no aparelho.'
-      );
-    }
+  function abrirDetalheMercado(mercado) {
+    navigation.navigate('DetalheMercado', { mercadoId: mercado.id });
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={styles.container} edges={['left', 'right']}>
       <View
         style={[
           styles.bannerExemplo,
@@ -83,12 +83,35 @@ export function MercadosScreen({ navigation }) {
         />
         <Text style={styles.textoBannerExemplo}>
           {mercadosVemDaNuvem
-            ? 'Mercados da Zona Oeste de Natal/RN sincronizados com o Supabase (puxe para atualizar).'
+            ? 'Mercados de Natal/RN sincronizados · Toque em um mercado para ver detalhes e editar.'
             : AVISO_DADOS_EXEMPLO}
         </Text>
       </View>
 
       <View style={styles.containerFiltros}>
+        <View style={styles.caixaBusca}>
+          <Ionicons name="search-outline" size={17} color={cores.textoSecundario} />
+          <TextInput
+            value={busca}
+            onChangeText={setBusca}
+            placeholder="Buscar mercado por nome ou bairro..."
+            placeholderTextColor={cores.inativo}
+            returnKeyType="search"
+            accessibilityLabel="Buscar mercado por nome ou bairro"
+            style={styles.inputBusca}
+          />
+          {busca.length > 0 ? (
+            <Pressable
+              onPress={() => setBusca('')}
+              accessibilityRole="button"
+              accessibilityLabel="Limpar busca de mercados"
+              style={styles.botaoLimparBusca}
+            >
+              <Ionicons name="close-circle" size={18} color={cores.inativo} />
+            </Pressable>
+          ) : null}
+        </View>
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -112,68 +135,61 @@ export function MercadosScreen({ navigation }) {
         </ScrollView>
       </View>
 
-      {/* CONCEITO: FlatList com pull-to-refresh e EstadoVazio no ListEmptyComponent. */}
+      <View style={styles.cabecalhoLista}>
+        <Text style={styles.tituloColuna}>Mercado ({mercadosFiltrados.length})</Text>
+        <Text style={styles.subtituloColuna}>Bairro</Text>
+      </View>
+
+      {/* CONCEITO: FlatList em lista compacta (nome + bairro) com navegação para detalhes/edição. */}
       <FlatList
         data={mercadosFiltrados}
         keyExtractor={(item) => item.id}
         refreshing={sincronizando}
         onRefresh={sincronizarComNuvem}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={
           mercadosFiltrados.length === 0 ? styles.listaVazia : styles.conteudoLista
         }
         renderItem={({ item }) => (
-          <View style={styles.cartao}>
-            <View style={styles.topoCartao}>
-              <Text style={styles.nome}>{item.nome}</Text>
+          <Pressable
+            onPress={() => abrirDetalheMercado(item)}
+            accessibilityRole="button"
+            accessibilityLabel={`Abrir detalhes de ${item.nome}, bairro ${item.bairro}`}
+            style={({ pressed }) => [
+              styles.linhaLista,
+              pressed && styles.linhaPressionada,
+            ]}
+          >
+            <View style={styles.iconeLinha}>
+              <Ionicons name="storefront-outline" size={18} color={cores.primaria} />
+            </View>
+
+            <View style={styles.blocoNomeLinha}>
+              <Text style={styles.nomeLinha} numberOfLines={2}>
+                {item.nome}
+              </Text>
+            </View>
+
+            <View style={styles.blocoBairroLinha}>
               <View style={styles.seloBairro}>
-                <Text style={styles.textoBairro}>{item.bairro}</Text>
+                <Text style={styles.textoBairro} numberOfLines={1}>
+                  {item.bairro}
+                </Text>
               </View>
+              <Ionicons name="chevron-forward" size={18} color={cores.inativo} />
             </View>
-
-            <Text style={styles.endereco}>{item.endereco}</Text>
-            <Text style={styles.horario}>Horário: {item.horario}</Text>
-            {item.telefone ? (
-              <Text style={styles.horario}>Telefone: {item.telefone}</Text>
-            ) : null}
-
-            <View style={styles.linhaAcoes}>
-              <Pressable
-                onPress={() => abrirComoChegar(item)}
-                accessibilityRole="button"
-                accessibilityLabel={`Como chegar em ${item.nome}`}
-                style={({ pressed }) => [
-                  styles.botaoMapa,
-                  pressed && styles.botaoPressionado,
-                ]}
-              >
-                <Ionicons name="navigate-outline" size={18} color={cores.textoClaro} />
-                <Text style={styles.textoBotaoMapa}>Como chegar</Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() =>
-                  navigation.navigate('Registrar', { mercadoInicial: item.nome })
-                }
-                accessibilityRole="button"
-                accessibilityLabel={`Registrar compra em ${item.nome}`}
-                style={({ pressed }) => [
-                  styles.botaoRegistrarAqui,
-                  pressed && styles.botaoPressionado,
-                ]}
-              >
-                <Ionicons name="add-outline" size={18} color={cores.primaria} />
-                <Text style={styles.textoBotaoRegistrar}>Usar no registro</Text>
-              </Pressable>
-            </View>
-          </View>
+          </Pressable>
         )}
         ListEmptyComponent={
           <EstadoVazio
             icone="storefront-outline"
-            titulo="Nenhum mercado neste bairro"
-            mensagem="Selecione outro bairro ou toque em Todos para ver a lista completa."
+            titulo="Nenhum mercado encontrado"
+            mensagem="Altere a busca ou selecione outro bairro para ver a lista de mercados."
             textoBotao="Mostrar todos"
-            aoPressionarBotao={() => setBairroSelecionado('Todos')}
+            aoPressionarBotao={() => {
+              setBairroSelecionado('Todos');
+              setBusca('');
+            }}
           />
         }
       />
@@ -207,6 +223,28 @@ const styles = StyleSheet.create({
     backgroundColor: cores.superficie,
     borderBottomWidth: 1,
     borderBottomColor: cores.borda,
+    paddingTop: espacamentos.sm,
+  },
+  caixaBusca: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: cores.fundo,
+    borderRadius: bordas.media,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    marginHorizontal: espacamentos.lg,
+    paddingHorizontal: espacamentos.md,
+    minHeight: 42,
+    gap: espacamentos.sm,
+  },
+  inputBusca: {
+    flex: 1,
+    fontSize: tipografia.pequeno,
+    color: cores.texto,
+    paddingVertical: 8,
+  },
+  botaoLimparBusca: {
+    padding: 4,
   },
   listaChips: {
     paddingHorizontal: espacamentos.lg,
@@ -214,7 +252,7 @@ const styles = StyleSheet.create({
     gap: espacamentos.sm,
   },
   chip: {
-    minHeight: TAMANHO_MINIMO_TOQUE,
+    minHeight: 38,
     paddingHorizontal: espacamentos.md,
     borderRadius: bordas.pilula,
     backgroundColor: cores.fundo,
@@ -235,95 +273,86 @@ const styles = StyleSheet.create({
   textoChipAtivo: {
     color: cores.textoClaro,
   },
+  cabecalhoLista: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: espacamentos.lg,
+    paddingTop: espacamentos.md,
+    paddingBottom: espacamentos.xs,
+  },
+  tituloColuna: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.textoSecundario,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  subtituloColuna: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.textoSecundario,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginRight: 22,
+  },
   conteudoLista: {
-    padding: espacamentos.lg,
+    paddingHorizontal: espacamentos.lg,
+    paddingTop: espacamentos.xs,
     paddingBottom: espacamentos.xl,
   },
   listaVazia: {
     flexGrow: 1,
     padding: espacamentos.lg,
   },
-  cartao: {
+  linhaLista: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: Math.max(TAMANHO_MINIMO_TOQUE, 56),
     backgroundColor: cores.superficie,
-    borderRadius: bordas.grande,
-    padding: espacamentos.lg,
-    marginBottom: espacamentos.md,
+    borderRadius: bordas.media,
+    paddingHorizontal: espacamentos.md,
+    paddingVertical: espacamentos.sm,
+    marginBottom: espacamentos.xs,
     borderWidth: 1,
     borderColor: cores.borda,
-  },
-  topoCartao: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
     gap: espacamentos.sm,
   },
-  nome: {
+  linhaPressionada: {
+    backgroundColor: cores.primariaClara,
+  },
+  iconeLinha: {
+    width: 34,
+    height: 34,
+    borderRadius: bordas.pequena,
+    backgroundColor: cores.primariaClara,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  blocoNomeLinha: {
     flex: 1,
-    fontSize: tipografia.subtitulo,
+  },
+  nomeLinha: {
+    fontSize: tipografia.pequeno,
     fontWeight: '700',
     color: cores.texto,
+  },
+  blocoBairroLinha: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '42%',
   },
   seloBairro: {
     backgroundColor: cores.primariaClara,
     paddingHorizontal: espacamentos.sm,
     paddingVertical: 4,
     borderRadius: bordas.pilula,
+    flexShrink: 1,
   },
   textoBairro: {
     fontSize: tipografia.micro,
     fontWeight: '700',
     color: cores.primariaEscura,
-  },
-  endereco: {
-    fontSize: tipografia.pequeno,
-    color: cores.texto,
-    marginTop: espacamentos.xs,
-  },
-  horario: {
-    fontSize: tipografia.micro,
-    color: cores.textoSecundario,
-    marginTop: 4,
-  },
-  linhaAcoes: {
-    flexDirection: 'row',
-    gap: espacamentos.sm,
-    marginTop: espacamentos.md,
-  },
-  botaoMapa: {
-    flex: 1,
-    minHeight: TAMANHO_MINIMO_TOQUE,
-    borderRadius: bordas.media,
-    backgroundColor: cores.primaria,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: espacamentos.sm,
-  },
-  textoBotaoMapa: {
-    color: cores.textoClaro,
-    fontWeight: '700',
-    fontSize: tipografia.pequeno,
-  },
-  botaoRegistrarAqui: {
-    flex: 1,
-    minHeight: TAMANHO_MINIMO_TOQUE,
-    borderRadius: bordas.media,
-    borderWidth: 1,
-    borderColor: cores.primaria,
-    backgroundColor: cores.primariaClara,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: espacamentos.sm,
-  },
-  textoBotaoRegistrar: {
-    color: cores.primariaEscura,
-    fontWeight: '700',
-    fontSize: tipografia.pequeno,
-  },
-  botaoPressionado: {
-    opacity: 0.85,
   },
 });

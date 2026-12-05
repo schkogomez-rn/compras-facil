@@ -1,10 +1,10 @@
 /**
  * Arquivo: src/components/CatalogoCodigoBarrasModal.js
- * Papel na arquitetura: Modal reutilizável que consulta a tabela produtos_codigo_barras
- * (sincronizada no Supabase e disponível offline) para pesquisar produtos já cadastrados
- * pelo código de barras, visualizar variações de preço e preencher o formulário para atualização.
- * Conceitos demonstrados: Modal, FlatList com keyExtractor e EstadoVazio, filtro com useMemo,
- * exibição de variação percentual e acessibilidade.
+ * Papel na arquitetura: Modal reutilizável de Produtos Cadastrados, interligado em tempo real
+ * com o histórico de compras e a tabela produtos_codigo_barras do Supabase.
+ * Permite pesquisar todos os produtos cadastrados (com ou sem código de barras),
+ * filtrar por EAN, consultar variações de preço, abrir o histórico detalhado ou
+ * preencher o formulário de registro para atualizar o preço.
  */
 
 import React, { useMemo, useState } from 'react';
@@ -20,29 +20,57 @@ export function CatalogoCodigoBarrasModal({
   visivel,
   produtos = [],
   aoSelecionar,
+  aoVerHistorico,
   aoFechar,
 }) {
   const [busca, setBusca] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState('todos'); // 'todos' | 'ean'
+
+  const totalComEan = useMemo(
+    () => produtos.filter((item) => Boolean(item.codigoBarras && item.codigoBarras.length >= 8)).length,
+    [produtos]
+  );
 
   const produtosFiltrados = useMemo(() => {
+    const base =
+      filtroTipo === 'ean'
+        ? produtos.filter((item) => Boolean(item.codigoBarras && item.codigoBarras.length >= 8))
+        : produtos;
+
     const termo = busca.trim().toLowerCase();
     if (!termo) {
-      return produtos;
+      return base;
     }
 
-    return produtos.filter(
+    return base.filter(
       (item) =>
-        item.codigoBarras.includes(termo) ||
-        item.nome.toLowerCase().includes(termo) ||
+        (item.codigoBarras || '').includes(termo) ||
+        (item.nome || '').toLowerCase().includes(termo) ||
         (item.marca || '').toLowerCase().includes(termo) ||
+        (item.ultimoMercado || '').toLowerCase().includes(termo) ||
         (item.melhorMercado || '').toLowerCase().includes(termo)
     );
-  }, [busca, produtos]);
+  }, [busca, filtroTipo, produtos]);
 
-  function selecionarProduto(produto) {
-    aoSelecionar(produto);
+  function fecharModal() {
     setBusca('');
     aoFechar();
+  }
+
+  function selecionarProduto(produto) {
+    setBusca('');
+    aoFechar();
+    if (aoSelecionar) {
+      aoSelecionar(produto);
+    }
+  }
+
+  function abrirHistoricoProduto(produto) {
+    setBusca('');
+    aoFechar();
+    if (aoVerHistorico) {
+      aoVerHistorico(produto);
+    }
   }
 
   return (
@@ -50,21 +78,21 @@ export function CatalogoCodigoBarrasModal({
       visible={visivel}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={aoFechar}
+      onRequestClose={fecharModal}
     >
       <SafeAreaView style={styles.container}>
         <View style={styles.cabecalho}>
           <View style={styles.blocoTitulo}>
-            <Text style={styles.titulo}>Produtos por código de barras</Text>
+            <Text style={styles.titulo}>Produtos cadastrados ({produtos.length})</Text>
             <Text style={styles.subtitulo}>
-              Toque em um item para consultar variações e atualizar o preço
+              Sincronizado com seu histórico — atualize o preço ou veja a evolução de cada item
             </Text>
           </View>
 
           <Pressable
-            onPress={aoFechar}
+            onPress={fecharModal}
             accessibilityRole="button"
-            accessibilityLabel="Fechar catálogo de códigos de barras"
+            accessibilityLabel="Fechar lista de produtos cadastrados"
             style={({ pressed }) => [styles.botaoFechar, pressed && styles.pressionado]}
           >
             <Ionicons name="close" size={24} color={cores.texto} />
@@ -75,16 +103,55 @@ export function CatalogoCodigoBarrasModal({
           <CampoTexto
             valor={busca}
             aoMudarTexto={setBusca}
-            placeholder="Filtrar por código EAN, produto, marca ou mercado..."
+            placeholder="Filtrar por produto, marca, mercado ou código EAN..."
             returnKeyType="search"
-            accessibilityLabel="Filtrar produtos cadastrados por código de barras"
+            accessibilityLabel="Filtrar produtos cadastrados"
           />
+
+          <View style={styles.linhaFiltros}>
+            <Pressable
+              onPress={() => setFiltroTipo('todos')}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filtroTipo === 'todos' }}
+              style={[styles.chipFiltro, filtroTipo === 'todos' && styles.chipFiltroAtivo]}
+            >
+              <Text
+                style={[
+                  styles.textoChipFiltro,
+                  filtroTipo === 'todos' && styles.textoChipFiltroAtivo,
+                ]}
+              >
+                Todos ({produtos.length})
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setFiltroTipo('ean')}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filtroTipo === 'ean' }}
+              style={[styles.chipFiltro, filtroTipo === 'ean' && styles.chipFiltroAtivo]}
+            >
+              <Ionicons
+                name="barcode-outline"
+                size={14}
+                color={filtroTipo === 'ean' ? cores.textoClaro : cores.textoSecundario}
+              />
+              <Text
+                style={[
+                  styles.textoChipFiltro,
+                  filtroTipo === 'ean' && styles.textoChipFiltroAtivo,
+                ]}
+              >
+                Com EAN ({totalComEan})
+              </Text>
+            </Pressable>
+          </View>
         </View>
 
         {/* CONCEITO: FlatList com keyExtractor e EstadoVazio no ListEmptyComponent. */}
         <FlatList
           data={produtosFiltrados}
-          keyExtractor={(item) => item.codigoBarras}
+          keyExtractor={(item) => item.chave || item.codigoBarras || item.nome}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={
             produtosFiltrados.length === 0 ? styles.listaVazia : styles.conteudoLista
@@ -94,12 +161,13 @@ export function CatalogoCodigoBarrasModal({
               item.variacaoPercentual !== null && item.variacaoPercentual !== undefined;
             const subiu = temVariacao && item.variacaoPercentual >= 5;
             const caiu = temVariacao && item.variacaoPercentual <= -5;
+            const temEan = Boolean(item.codigoBarras && item.codigoBarras.length >= 8);
 
             return (
               <Pressable
                 onPress={() => selecionarProduto(item)}
                 accessibilityRole="button"
-                accessibilityLabel={`Selecionar ${item.nome} código ${item.codigoBarras} para atualizar preço`}
+                accessibilityLabel={`Selecionar ${item.nome} para atualizar preço`}
                 style={({ pressed }) => [styles.cartao, pressed && styles.pressionado]}
               >
                 <View style={styles.topo}>
@@ -109,7 +177,8 @@ export function CatalogoCodigoBarrasModal({
                       {item.marca ? ` · ${item.marca}` : ''}
                     </Text>
                     <Text style={styles.ean}>
-                      EAN: {item.codigoBarras} · {item.conteudoPadrao} {item.unidadePadrao}
+                      {temEan ? `EAN: ${item.codigoBarras}` : 'Sem código EAN'} ·{' '}
+                      {item.conteudoPadrao} {item.unidadePadrao}
                     </Text>
                   </View>
 
@@ -154,20 +223,62 @@ export function CatalogoCodigoBarrasModal({
                   </Text>
                   <Text style={styles.meta}>
                     {item.totalRegistros}{' '}
-                    {item.totalRegistros === 1 ? 'registro' : 'registros'} · Última atualização:{' '}
-                    {formatarDataBR(item.ultimaData)}
+                    {item.totalRegistros === 1 ? 'registro no histórico' : 'registros no histórico'}{' '}
+                    · Última compra: {formatarDataBR(item.ultimaData)}
                   </Text>
+                </View>
+
+                <View style={styles.linhaAcoes}>
+                  {aoSelecionar ? (
+                    <Pressable
+                      onPress={() => selecionarProduto(item)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Atualizar preço de ${item.nome}`}
+                      style={({ pressed }) => [
+                        styles.botaoAcaoPrincipal,
+                        pressed && styles.pressionado,
+                      ]}
+                    >
+                      <Ionicons name="add-circle-outline" size={16} color={cores.textoClaro} />
+                      <Text style={styles.textoAcaoPrincipal}>Atualizar preço</Text>
+                    </Pressable>
+                  ) : null}
+
+                  {aoVerHistorico && item.chave ? (
+                    <Pressable
+                      onPress={() => abrirHistoricoProduto(item)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ver histórico de ${item.nome}`}
+                      style={({ pressed }) => [
+                        styles.botaoAcaoSecundaria,
+                        pressed && styles.pressionado,
+                      ]}
+                    >
+                      <Ionicons name="time-outline" size={16} color={cores.primariaEscura} />
+                      <Text style={styles.textoAcaoSecundaria}>Ver histórico</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               </Pressable>
             );
           }}
           ListEmptyComponent={
             <EstadoVazio
-              icone="barcode-outline"
-              titulo="Nenhum produto com código de barras"
-              mensagem="Cadastre uma compra informando ou escaneando o código de barras para montar sua tabela de consulta rápida."
-              textoBotao="Fechar"
-              aoPressionarBotao={aoFechar}
+              icone={filtroTipo === 'ean' ? 'barcode-outline' : 'list-outline'}
+              titulo={
+                filtroTipo === 'ean'
+                  ? 'Nenhum produto com código EAN'
+                  : 'Nenhum produto encontrado'
+              }
+              mensagem={
+                filtroTipo === 'ean'
+                  ? 'Cadastre ou edite um produto informando o código de barras para encontrá-lo neste filtro.'
+                  : 'Tente outro termo na busca ou registre uma nova compra para preencher seu catálogo.'
+              }
+              textoBotao={filtroTipo === 'ean' ? 'Mostrar todos' : 'Fechar'}
+              aoPressionarBotao={
+                filtroTipo === 'ean' ? () => setFiltroTipo('todos') : fecharModal
+              }
             />
           }
         />
@@ -217,8 +328,37 @@ const styles = StyleSheet.create({
     backgroundColor: cores.superficie,
     paddingHorizontal: espacamentos.lg,
     paddingTop: espacamentos.md,
+    paddingBottom: espacamentos.sm,
     borderBottomWidth: 1,
     borderBottomColor: cores.borda,
+  },
+  linhaFiltros: {
+    flexDirection: 'row',
+    gap: espacamentos.sm,
+    marginTop: espacamentos.xs,
+  },
+  chipFiltro: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: espacamentos.md,
+    paddingVertical: 6,
+    borderRadius: bordas.pilula,
+    backgroundColor: cores.fundo,
+    borderWidth: 1,
+    borderColor: cores.borda,
+  },
+  chipFiltroAtivo: {
+    backgroundColor: cores.primaria,
+    borderColor: cores.primaria,
+  },
+  textoChipFiltro: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.textoSecundario,
+  },
+  textoChipFiltroAtivo: {
+    color: cores.textoClaro,
   },
   conteudoLista: {
     padding: espacamentos.lg,
@@ -302,6 +442,46 @@ const styles = StyleSheet.create({
     fontSize: tipografia.micro,
     color: cores.textoSecundario,
     marginTop: 2,
+  },
+  linhaAcoes: {
+    flexDirection: 'row',
+    gap: espacamentos.sm,
+    marginTop: espacamentos.md,
+    paddingTop: espacamentos.sm,
+    borderTopWidth: 1,
+    borderTopColor: cores.fundo,
+  },
+  botaoAcaoPrincipal: {
+    flex: 1,
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: cores.primaria,
+    borderRadius: bordas.pequena,
+    paddingHorizontal: espacamentos.sm,
+  },
+  textoAcaoPrincipal: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.textoClaro,
+  },
+  botaoAcaoSecundaria: {
+    flex: 1,
+    minHeight: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: cores.primariaClara,
+    borderRadius: bordas.pequena,
+    paddingHorizontal: espacamentos.sm,
+  },
+  textoAcaoSecundaria: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.primariaEscura,
   },
   pressionado: {
     opacity: 0.8,

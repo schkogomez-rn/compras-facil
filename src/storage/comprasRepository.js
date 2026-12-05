@@ -20,6 +20,12 @@ function chaveOrcamento(userId) {
   return userId ? `@comprasfacil:orcamento:${userId}:v1` : '@comprasfacil:orcamento:v1';
 }
 
+function chaveMercadosCustomizados(userId) {
+  return userId
+    ? `@comprasfacil:mercados_editados:${userId}:v1`
+    : '@comprasfacil:mercados_editados:v1';
+}
+
 // Por que isolar o AsyncStorage aqui?
 // Se trocarmos o AsyncStorage por SecureStore ou SQLite no futuro, alteramos apenas este arquivo,
 // sem precisar mexer em nenhuma tela nem nos Contextos.
@@ -85,6 +91,39 @@ export async function salvarOrcamentoMensal(valorOrcamento, userId) {
   } catch (erro) {
     console.warn('Falha ao salvar orçamento mensal:', erro);
     throw new Error('Não foi possível salvar o orçamento mensal.');
+  }
+}
+
+/**
+ * Lê edições locais feitas pelo usuário nos dados dos mercados (mapa por id).
+ */
+export async function carregarMercadosCustomizados(userId) {
+  try {
+    const textoSalvo = await AsyncStorage.getItem(chaveMercadosCustomizados(userId));
+    if (!textoSalvo) {
+      return {};
+    }
+
+    const dados = JSON.parse(textoSalvo);
+    return dados && typeof dados === 'object' && !Array.isArray(dados) ? dados : {};
+  } catch (erro) {
+    console.warn('Falha ao ler mercados editados do AsyncStorage:', erro);
+    return {};
+  }
+}
+
+/**
+ * Salva o mapa de mercados editados pelo usuário no AsyncStorage.
+ */
+export async function salvarMercadosCustomizados(mapaMercados, userId) {
+  try {
+    await AsyncStorage.setItem(
+      chaveMercadosCustomizados(userId),
+      JSON.stringify(mapaMercados || {})
+    );
+  } catch (erro) {
+    console.warn('Falha ao salvar mercados editados:', erro);
+    throw new Error('Não foi possível salvar as alterações do mercado no aparelho.');
   }
 }
 

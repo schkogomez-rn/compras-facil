@@ -260,6 +260,30 @@ export async function listarMercadosRemotos(accessToken) {
 }
 
 /**
+ * Tenta atualizar um mercado na tabela public.mercados do Supabase (quando permitido pelo RLS).
+ */
+export async function atualizarMercadoRemoto(mercado, accessToken) {
+  const idSeguro = encodeURIComponent(String(mercado.id));
+  await requisicaoSupabase(`mercados?id=eq.${idSeguro}`, {
+    method: 'PATCH',
+    accessToken,
+    headers: {
+      Prefer: 'return=minimal',
+    },
+    body: {
+      nome: String(mercado.nome || '').trim(),
+      rede: String(mercado.rede || '').trim(),
+      bairro: String(mercado.bairro || '').trim(),
+      endereco: String(mercado.endereco || '').trim(),
+      horario: String(mercado.horario || '').trim(),
+      telefone: String(mercado.telefone || '').trim(),
+      latitude: Number.isFinite(Number(mercado.latitude)) ? Number(mercado.latitude) : 0,
+      longitude: Number.isFinite(Number(mercado.longitude)) ? Number(mercado.longitude) : 0,
+    },
+  });
+}
+
+/**
  * Converte uma linha da tabela public.produtos_codigo_barras para o formato usado no app.
  */
 function linhaParaProdutoCodigoBarras(linha) {

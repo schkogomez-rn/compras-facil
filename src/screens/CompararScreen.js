@@ -216,7 +216,7 @@ export function CompararScreen({ navigation }) {
 
   if (carregando) {
     return (
-      <SafeAreaView style={styles.centralizado} edges={['bottom']}>
+      <SafeAreaView style={styles.centralizado} edges={['left', 'right']}>
         <ActivityIndicator size="large" color={cores.primaria} />
         <Text style={styles.textoCarregando}>Carregando suas compras...</Text>
       </SafeAreaView>
@@ -226,7 +226,7 @@ export function CompararScreen({ navigation }) {
   // ETAPA 1: Visão dos 12 meses do ano (com gasto por mês, datas e acumulado anual)
   if (!mesAberto) {
     return (
-      <SafeAreaView style={styles.container} edges={['bottom']}>
+      <SafeAreaView style={styles.container} edges={['left', 'right']}>
         <ScrollView
           contentContainerStyle={styles.conteudoVisaoMeses}
           refreshControl={
@@ -257,7 +257,7 @@ export function CompararScreen({ navigation }) {
   // ETAPA 2: Lista de compras do mês selecionado (nome + último valor pago).
   // Os detalhes do produto só abrem em outra tela após a seleção de um item.
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={styles.container} edges={['left', 'right']}>
       <View style={styles.topoContainer}>
         {barraSincronizacao}
 

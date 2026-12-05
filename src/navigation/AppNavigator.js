@@ -12,9 +12,11 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
 import { CadastroScreen } from '../screens/CadastroScreen';
 import { CompararScreen } from '../screens/CompararScreen';
+import { DetalheMercadoScreen } from '../screens/DetalheMercadoScreen';
 import { DetalheProdutoScreen } from '../screens/DetalheProdutoScreen';
 import { HistoricoScreen } from '../screens/HistoricoScreen';
 import { LeitorCodigoScreen } from '../screens/LeitorCodigoScreen';
@@ -70,6 +72,9 @@ function BotaoSairCabecalho() {
 }
 
 function AbasPrincipais() {
+  const insets = useSafeAreaInsets();
+  const espacoInferior = Math.max(insets.bottom, 10);
+
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
@@ -80,14 +85,20 @@ function AbasPrincipais() {
         headerRight: () => <BotaoSairCabecalho />,
         tabBarActiveTintColor: cores.primaria,
         tabBarInactiveTintColor: cores.inativo,
-        tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
+        tabBarLabelStyle: { fontSize: 12, fontWeight: '600', marginBottom: 2 },
+        tabBarItemStyle: {
+          minHeight: TAMANHO_MINIMO_TOQUE,
+          justifyContent: 'center',
+        },
+        // CONCEITO: Safe Area na barra de abas — soma insets.bottom para evitar que a barra
+        // de navegação do sistema (Android edge-to-edge / gesto do iOS) corte ou bloqueie o toque nas abas.
         tabBarStyle: {
           backgroundColor: cores.superficie,
           borderTopColor: cores.borda,
           borderTopWidth: 1,
-          height: 62,
+          height: 58 + espacoInferior,
           paddingTop: 6,
-          paddingBottom: 8,
+          paddingBottom: espacoInferior,
         },
         // CONCEITO: Ícones dinâmicos na barra de abas — muda entre preenchido e contorno via focused.
         tabBarIcon: ({ focused, color, size }) => {
@@ -159,6 +170,11 @@ export function AppNavigator() {
               name="DetalheProduto"
               component={DetalheProdutoScreen}
               options={{ title: 'Detalhe do produto' }}
+            />
+            <Stack.Screen
+              name="DetalheMercado"
+              component={DetalheMercadoScreen}
+              options={{ title: 'Detalhe do mercado' }}
             />
             <Stack.Screen
               name="LeitorCodigo"

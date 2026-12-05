@@ -20,6 +20,7 @@ import React, {
 import { MERCADOS_NATAL } from '../data/mercadosNatal';
 import { PRODUTOS_NFCE } from '../data/produtosNfce';
 import {
+  atualizarMercadoRemoto,
   buscarOrcamentoRemoto,
   buscarProdutoCodigoBarrasRemoto,
   enviarComprasEmLote,
@@ -33,8 +34,10 @@ import {
 } from '../services/supabaseService';
 import {
   carregarCompras,
+  carregarMercadosCustomizados,
   carregarOrcamentoMensal,
   salvarCompras,
+  salvarMercadosCustomizados,
   salvarOrcamentoMensal,
 } from '../storage/comprasRepository';
 import {
@@ -122,28 +125,100 @@ function construirCatalogoLocalCodigoBarras(listaCompras) {
   return resultado.sort((a, b) => (b.ultimaData || '').localeCompare(a.ultimaData || ''));
 }
 
-function mesclarProdutosNfce(listaCompras) {
-  const mapaNfce = new Map(PRODUTOS_NFCE.map((item) => [item.id, item]));
-  const idsPresentes = new Set();
-  let alterou = false;
-
-  for (const item of listaCompras) {
-    const padrao = mapaNfce.get(item.id);
-    if (!padrao) {
-      alterou = true;
-      continue;
-    }
-    idsPresentes.add(item.id);
-    if (item.mercado !== padrao.mercado) {
-      alterou = true;
+/**
+ * Monta o catálogo unificado de TODOS os produtos cadastrados a partir do histórico de compras
+ * (com ou sem código de barras), mantendo Cadastrados, Registrar, Histórico e Comparar sincronizados.
+ */
+function construirCatalogoProdutosCadastrados(produtosAgrupados, catalogoRemoto) {
+  const mapaRemotoPorEan = new Map();
+  if (Array.isArray(catalogoRemoto)) {
+    for (const item of catalogoRemoto) {
+      const codigo = String(item?.codigoBarras || '').replace(/\D/g, '');
+      if (codigo.length >= 8) {
+        mapaRemotoPorEan.set(codigo, item);
+      }
     }
   }
 
-  if (idsPresentes.size !== PRODUTOS_NFCE.length) {
-    alterou = true;
+  return produtosAgrupados
+    .map((grupo) => {
+      const ordenadas = grupo.compras || [];
+      const ultima = ordenadas[0] || grupo.melhorCompra;
+      const anterior = ordenadas[1] || null;
+      const codigoLimpo = String(grupo.codigoBarras || '').replace(/\D/g, '');
+      const remoto = codigoLimpo.length >= 8 ? mapaRemotoPorEan.get(codigoLimpo) : null;
+
+      let maiorPrecoBase = ultima?.precoBase || 0;
+      for (const item of ordenadas) {
+        if (item.precoBase > maiorPrecoBase) {
+          maiorPrecoBase = item.precoBase;
+        }
+      }
+
+      const variacaoPercentual =
+        anterior && anterior.precoBase > 0
+          ? Number((((ultima.precoBase - anterior.precoBase) / anterior.precoBase) * 100).toFixed(2))
+          : null;
+
+      return {
+        chave: grupo.chave,
+        codigoBarras: codigoLimpo,
+        nome: ultima?.nome || grupo.nome,
+        marca: ultima?.marca ?? grupo.marca ?? '',
+        conteudoPadrao: Number(ultima?.conteudo) || 1,
+        unidadePadrao: ultima?.unidade || 'un',
+        unidadeBase: grupo.unidadeBase,
+        ultimoPreco: Number(ultima?.preco) || 0,
+        ultimoPrecoBase: ultima?.precoBase || 0,
+        precoBaseAnterior: anterior ? anterior.precoBase : null,
+        variacaoPercentual,
+        menorPrecoBase: grupo.melhorCompra?.precoBase || 0,
+        maiorPrecoBase,
+        ultimoMercado: ultima?.mercado || '',
+        melhorMercado: grupo.melhorCompra?.mercado || '',
+        totalRegistros: grupo.totalRegistros,
+        totalMercados: grupo.totalMercados,
+        ultimaData: grupo.ultimaData,
+        atualizadoEm: grupo.ultimaData,
+        origem: remoto ? 'supabase' : 'historico',
+      };
+    })
+    .sort((a, b) => {
+      const cmpData = (b.ultimaData || '').localeCompare(a.ultimaData || '');
+      if (cmpData !== 0) {
+        return cmpData;
+      }
+      return a.nome.localeCompare(b.nome, 'pt-BR');
+    });
+}
+
+/**
+ * Garante a carga inicial dos produtos da NFC-e apenas quando o usuário ainda não tem
+ * compras salvas, preservando sempre todos os novos cadastros, edições e exclusões.
+ */
+function prepararComprasIniciais(listaSalva) {
+  if (Array.isArray(listaSalva) && listaSalva.length > 0) {
+    return { lista: listaSalva, inicializouPadrao: false };
+  }
+  return { lista: PRODUTOS_NFCE, inicializouPadrao: true };
+}
+
+function aplicarEdicoesMercados(listaBase, mapaOverrides) {
+  if (!mapaOverrides || typeof mapaOverrides !== 'object') {
+    return listaBase;
   }
 
-  return { lista: PRODUTOS_NFCE, alterou };
+  return listaBase.map((mercado) => {
+    const editado = mapaOverrides[mercado.id];
+    if (!editado) {
+      return mercado;
+    }
+    return {
+      ...mercado,
+      ...editado,
+      id: mercado.id,
+    };
+  });
 }
 
 export function ComprasProvider({ children }) {
@@ -164,6 +239,7 @@ export function ComprasProvider({ children }) {
 
   const comprasRef = useRef([]);
   const orcamentoRef = useRef(0);
+  const mercadosCustomizadosRef = useRef({});
   const idsPendentesEnvioRef = useRef(new Set());
 
   useEffect(() => {
@@ -220,32 +296,21 @@ export function ComprasProvider({ children }) {
           listarProdutosCodigoBarrasRemotos(accessToken),
         ]);
 
-      // 3) Mantém apenas os itens de PRODUTOS_NFCE no Supabase, removendo registros antigos.
-      const mapaNfce = new Map(PRODUTOS_NFCE.map((item) => [item.id, item]));
-      const idsRemover = comprasRemotas
-        .filter((item) => !mapaNfce.has(item.id))
-        .map((item) => item.id);
-
-      if (idsRemover.length > 0) {
-        await Promise.all(
-          idsRemover.map((id) => removerCompraRemota(id, accessToken))
-        );
-      }
-
-      const { alterou } = mesclarProdutosNfce(
-        comprasRemotas.filter((item) => mapaNfce.has(item.id))
-      );
-
-      let comprasFinais = comprasRemotas.filter((item) => mapaNfce.has(item.id));
+      // 3) Preserva todos os cadastros do usuário na nuvem; só envia carga inicial se o banco estiver vazio.
+      let comprasFinais = comprasRemotas;
       let catalogoFinal = catalogoRemoto;
-      if (alterou || idsRemover.length > 0) {
-        if (alterou) {
-          await enviarComprasEmLote(PRODUTOS_NFCE, accessToken, userId);
+
+      if (comprasRemotas.length === 0) {
+        const baseParaEnviar =
+          comprasRef.current.length > 0 ? comprasRef.current : PRODUTOS_NFCE;
+        if (baseParaEnviar.length > 0) {
+          await enviarComprasEmLote(baseParaEnviar, accessToken, userId);
+          comprasFinais = baseParaEnviar;
+          catalogoFinal = await listarProdutosCodigoBarrasRemotos(accessToken);
         }
-        comprasFinais = PRODUTOS_NFCE;
-        catalogoFinal = await listarProdutosCodigoBarrasRemotos(accessToken);
       }
 
+      comprasRef.current = comprasFinais;
       await salvarCompras(comprasFinais, userId);
       setCompras(comprasFinais);
       setCatalogoRemotoCodigoBarras(catalogoFinal);
@@ -260,10 +325,10 @@ export function ComprasProvider({ children }) {
       setOrcamentoMensalState(orcamentoFinal);
 
       if (mercadosRemotos.length > 0) {
-        setMercados(mercadosRemotos);
+        setMercados(aplicarEdicoesMercados(mercadosRemotos, mercadosCustomizadosRef.current));
         setMercadosVemDaNuvem(true);
       } else {
-        setMercados(MERCADOS_NATAL);
+        setMercados(aplicarEdicoesMercados(MERCADOS_NATAL, mercadosCustomizadosRef.current));
         setMercadosVemDaNuvem(false);
       }
 
@@ -287,6 +352,7 @@ export function ComprasProvider({ children }) {
     if (!estaAutenticado || !userId) {
       comprasRef.current = [];
       orcamentoRef.current = 0;
+      mercadosCustomizadosRef.current = {};
       idsPendentesEnvioRef.current.clear();
       setCompras([]);
       setOrcamentoMensalState(0);
@@ -306,21 +372,24 @@ export function ComprasProvider({ children }) {
       setErroPersistencia('');
 
       try {
-        const [comprasSalvas, orcamentoSalvo] = await Promise.all([
+        const [comprasSalvas, orcamentoSalvo, mercadosEditados] = await Promise.all([
           carregarCompras(userId),
           carregarOrcamentoMensal(userId),
+          carregarMercadosCustomizados(userId),
         ]);
 
-        const { lista: comprasIniciais, alterou } = mesclarProdutosNfce(comprasSalvas);
-        if (alterou) {
+        const { lista: comprasIniciais, inicializouPadrao } = prepararComprasIniciais(comprasSalvas);
+        if (inicializouPadrao) {
           await salvarCompras(comprasIniciais, userId);
         }
 
         if (ativo) {
           comprasRef.current = comprasIniciais;
           orcamentoRef.current = orcamentoSalvo;
+          mercadosCustomizadosRef.current = mercadosEditados;
           setCompras(comprasIniciais);
           setOrcamentoMensalState(orcamentoSalvo);
+          setMercados(aplicarEdicoesMercados(MERCADOS_NATAL, mercadosEditados));
         }
       } catch (erro) {
         if (ativo) {
@@ -366,6 +435,7 @@ export function ComprasProvider({ children }) {
       };
 
       const listaAtualizada = [novaCompra, ...comprasRef.current];
+      comprasRef.current = listaAtualizada;
       await salvarCompras(listaAtualizada, userId);
       setCompras(listaAtualizada);
 
@@ -398,6 +468,7 @@ export function ComprasProvider({ children }) {
     async (idCompra) => {
       setErroPersistencia('');
       const listaAtualizada = comprasRef.current.filter((item) => item.id !== idCompra);
+      comprasRef.current = listaAtualizada;
       await salvarCompras(listaAtualizada, userId);
       setCompras(listaAtualizada);
       idsPendentesEnvioRef.current.delete(idCompra);
@@ -442,6 +513,7 @@ export function ComprasProvider({ children }) {
       const listaAtualizada = comprasRef.current.map((item) =>
         item.id === compraNormalizada.id ? compraNormalizada : item
       );
+      comprasRef.current = listaAtualizada;
       await salvarCompras(listaAtualizada, userId);
       setCompras(listaAtualizada);
 
@@ -463,6 +535,60 @@ export function ComprasProvider({ children }) {
       }
 
       return compraNormalizada;
+    },
+    [estaAutenticado, obterTokenValido, userId]
+  );
+
+  /**
+   * Atualiza os dados de um mercado (nome, rede, bairro, endereço, horário, telefone e coordenadas),
+   * persistindo localmente e tentando sincronizar com o Supabase quando permitido.
+   */
+  const atualizarMercado = useCallback(
+    async (mercadoEditado) => {
+      setErroPersistencia('');
+      const mercadoNormalizado = {
+        ...mercadoEditado,
+        id: String(mercadoEditado.id),
+        nome: String(mercadoEditado.nome || '').trim(),
+        rede: String(mercadoEditado.rede || '').trim(),
+        bairro: String(mercadoEditado.bairro || '').trim(),
+        endereco: String(mercadoEditado.endereco || '').trim(),
+        horario: String(mercadoEditado.horario || '').trim(),
+        telefone: String(mercadoEditado.telefone || '').trim(),
+        latitude: Number.isFinite(Number(mercadoEditado.latitude))
+          ? Number(mercadoEditado.latitude)
+          : 0,
+        longitude: Number.isFinite(Number(mercadoEditado.longitude))
+          ? Number(mercadoEditado.longitude)
+          : 0,
+      };
+
+      const novoMapa = {
+        ...mercadosCustomizadosRef.current,
+        [mercadoNormalizado.id]: mercadoNormalizado,
+      };
+      mercadosCustomizadosRef.current = novoMapa;
+      await salvarMercadosCustomizados(novoMapa, userId);
+
+      setMercados((listaAtual) =>
+        listaAtual.map((item) =>
+          item.id === mercadoNormalizado.id ? { ...item, ...mercadoNormalizado } : item
+        )
+      );
+
+      if (estaAutenticado && userId && supabaseEstaConfigurado()) {
+        try {
+          const accessToken = await obterTokenValido();
+          if (accessToken) {
+            await atualizarMercadoRemoto(mercadoNormalizado, accessToken);
+          }
+        } catch (erro) {
+          // A tabela public.mercados é somente leitura por RLS padrão; alterações seguem salvas localmente.
+          console.warn('Edição do mercado mantida localmente:', erro?.message || erro);
+        }
+      }
+
+      return mercadoNormalizado;
     },
     [estaAutenticado, obterTokenValido, userId]
   );
@@ -545,6 +671,13 @@ export function ComprasProvider({ children }) {
   // quando o array "compras" mudar de fato, preservando a fluidez da interface.
   const produtosAgrupados = useMemo(() => agruparPorProduto(compras), [compras]);
 
+  // Catálogo completo de TODOS os produtos cadastrados (com ou sem código de barras),
+  // interligado em tempo real com o histórico de compras e o Supabase.
+  const produtosCadastrados = useMemo(
+    () => construirCatalogoProdutosCadastrados(produtosAgrupados, catalogoRemotoCodigoBarras),
+    [produtosAgrupados, catalogoRemotoCodigoBarras]
+  );
+
   const comprasOrdenadas = useMemo(
     () => [...compras].sort(ordenarMaisRecentePrimeiro),
     [compras]
@@ -555,10 +688,21 @@ export function ComprasProvider({ children }) {
     [produtosAgrupados]
   );
 
+  const buscarCadastradoPorChave = useCallback(
+    (chaveProduto) => produtosCadastrados.find((item) => item.chave === chaveProduto) || null,
+    [produtosCadastrados]
+  );
+
+  const buscarMercadoPorId = useCallback(
+    (idMercado) => mercados.find((item) => item.id === idMercado) || null,
+    [mercados]
+  );
+
   const valorContexto = useMemo(
     () => ({
       compras: comprasOrdenadas,
       produtosAgrupados,
+      produtosCadastrados,
       produtosCodigoBarras,
       orcamentoMensal,
       mercados,
@@ -571,14 +715,18 @@ export function ComprasProvider({ children }) {
       adicionarCompra,
       atualizarCompra,
       removerCompra,
+      atualizarMercado,
       definirOrcamentoMensal,
       buscarProdutoPorChave,
+      buscarCadastradoPorChave,
+      buscarMercadoPorId,
       buscarCatalogoPorCodigoBarras,
       sincronizarComNuvem,
     }),
     [
       comprasOrdenadas,
       produtosAgrupados,
+      produtosCadastrados,
       produtosCodigoBarras,
       orcamentoMensal,
       mercados,
@@ -591,8 +739,11 @@ export function ComprasProvider({ children }) {
       adicionarCompra,
       atualizarCompra,
       removerCompra,
+      atualizarMercado,
       definirOrcamentoMensal,
       buscarProdutoPorChave,
+      buscarCadastradoPorChave,
+      buscarMercadoPorId,
       buscarCatalogoPorCodigoBarras,
       sincronizarComNuvem,
     ]

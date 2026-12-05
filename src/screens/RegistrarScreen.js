@@ -34,6 +34,7 @@ import {
   converterNumeroDecimal,
   formatarDataBR,
   formatarReais,
+  gerarChaveProduto,
   hojeISO,
   UNIDADES_DISPONIVEIS,
 } from '../utils/preco';
@@ -42,8 +43,9 @@ export function RegistrarScreen({ navigation, route }) {
   const {
     compras,
     mercados,
-    produtosCodigoBarras,
+    produtosCadastrados,
     adicionarCompra,
+    buscarCadastradoPorChave,
     buscarCatalogoPorCodigoBarras,
   } = useCompras();
 
@@ -74,19 +76,22 @@ export function RegistrarScreen({ navigation, route }) {
   const atualizadoEmParam = route?.params?.atualizadoEm;
 
   function preencherComProdutoCatalogo(produtoCatalogo) {
-    setCodigoBarras(produtoCatalogo.codigoBarras);
-    setNome(produtoCatalogo.nome);
+    setCodigoBarras(produtoCatalogo.codigoBarras || '');
+    setNome(produtoCatalogo.nome || '');
     setMarca(produtoCatalogo.marca || '');
-    setConteudoTexto(String(produtoCatalogo.conteudoPadrao).replace('.', ','));
+    if (produtoCatalogo.ultimoMercado) {
+      setMercado(produtoCatalogo.ultimoMercado);
+    }
+    setConteudoTexto(String(produtoCatalogo.conteudoPadrao || '').replace('.', ','));
     setUnidade(produtoCatalogo.unidadePadrao || 'un');
     setProdutoCatalogoEncontrado(produtoCatalogo);
-    setErros((ant) => ({ ...ant, nome: undefined, conteudo: undefined }));
+    setErros((ant) => ({ ...ant, nome: undefined, conteudo: undefined, mercado: undefined }));
     setStatusConsulta({
       tipo: 'sucesso',
       mensagem:
         produtoCatalogo.origem === 'supabase'
-          ? 'Produto carregado da sua tabela de códigos de barras no Supabase. Informe o novo preço para atualizar!'
-          : 'Produto carregado do seu histórico de códigos de barras. Informe o novo preço para atualizar!',
+          ? 'Produto carregado dos seus cadastrados no Supabase. Informe o novo preço para atualizar o histórico!'
+          : 'Produto carregado dos seus cadastrados (histórico). Informe o novo preço para atualizar!',
     });
   }
 
@@ -111,23 +116,41 @@ export function RegistrarScreen({ navigation, route }) {
       return;
     }
 
+    const chaveAlvo =
+      produtoParaAtualizar.chave || gerarChaveProduto(produtoParaAtualizar);
+    const cadastradoExistente = buscarCadastradoPorChave(chaveAlvo);
+
     if (produtoParaAtualizar.codigoBarras) {
       setCodigoBarras(produtoParaAtualizar.codigoBarras);
       setCodigoParaConsultar(produtoParaAtualizar.codigoBarras);
     } else {
-      setProdutoCatalogoEncontrado(null);
-      setStatusConsulta(null);
+      setCodigoBarras('');
+      setProdutoCatalogoEncontrado(cadastradoExistente || null);
+      setStatusConsulta(
+        cadastradoExistente
+          ? {
+              tipo: 'sucesso',
+              mensagem:
+                'Produto vinculado ao seu histórico. Informe o novo preço para registrar a atualização!',
+            }
+          : null
+      );
     }
 
     if (produtoParaAtualizar.nome) setNome(produtoParaAtualizar.nome);
     if (produtoParaAtualizar.marca !== undefined) setMarca(produtoParaAtualizar.marca || '');
+    if (produtoParaAtualizar.mercado) {
+      setMercado(produtoParaAtualizar.mercado);
+    } else if (cadastradoExistente?.ultimoMercado) {
+      setMercado(cadastradoExistente.ultimoMercado);
+    }
     if (produtoParaAtualizar.conteudo) {
       setConteudoTexto(String(produtoParaAtualizar.conteudo).replace('.', ','));
     }
     if (produtoParaAtualizar.unidade) setUnidade(produtoParaAtualizar.unidade);
     setPrecoTexto('');
     setErros({});
-  }, [produtoParaAtualizar, atualizadoEmParam]);
+  }, [buscarCadastradoPorChave, produtoParaAtualizar, atualizadoEmParam]);
 
   // CONCEITO: Efeito (useEffect) — consulta primeiro a tabela produtos_codigo_barras (Supabase/local)
   // para atualização rápida de preço e histórico; se não existir, consulta a API Open Food Facts.
@@ -200,6 +223,54 @@ export function RegistrarScreen({ navigation, route }) {
     };
   }, [buscarCatalogoPorCodigoBarras, codigoParaConsultar]);
 
+  // Mantém o vínculo em tempo real com o histórico de cadastrados (por EAN ou por nome+marca).
+  const produtoVinculadoHistorico = useMemo(() => {
+    const chaveAtual = gerarChaveProduto({
+      codigoBarras: codigoBarras.replace(/\D/g, ''),
+      nome,
+      marca,
+    });
+
+    const correspondenciaAtual = produtosCadastrados.find((item) => item.chave === chaveAtual);
+    if (correspondenciaAtual) {
+      return correspondenciaAtual;
+    }
+
+    if (produtoCatalogoEncontrado) {
+      const chaveSelecionada =
+        produtoCatalogoEncontrado.chave || gerarChaveProduto(produtoCatalogoEncontrado);
+      return (
+        produtosCadastrados.find((item) => item.chave === chaveSelecionada) ||
+        produtoCatalogoEncontrado
+      );
+    }
+
+    return null;
+  }, [codigoBarras, marca, nome, produtoCatalogoEncontrado, produtosCadastrados]);
+
+  // Sugestões rápidas de produtos já cadastrados no histórico enquanto o usuário digita o nome.
+  const sugestoesProdutos = useMemo(() => {
+    const termo = nome.trim().toLowerCase();
+    if (termo.length < 2) {
+      return [];
+    }
+    const jaCorrespondeExato = produtosCadastrados.some(
+      (item) =>
+        item.nome.trim().toLowerCase() === termo &&
+        (item.marca || '').trim().toLowerCase() === marca.trim().toLowerCase()
+    );
+    if (jaCorrespondeExato) {
+      return [];
+    }
+    return produtosCadastrados
+      .filter(
+        (item) =>
+          item.nome.toLowerCase().includes(termo) ||
+          (item.marca || '').toLowerCase().includes(termo)
+      )
+      .slice(0, 4);
+  }, [marca, nome, produtosCadastrados]);
+
   // Sugestões rápidas conforme o usuário digita no campo "Supermercado *".
   const sugestoesMercados = useMemo(() => {
     const termo = mercado.trim().toLowerCase();
@@ -232,16 +303,16 @@ export function RegistrarScreen({ navigation, route }) {
     return calcularPrecoBase(preco, conteudo, unidade);
   }, [precoTexto, conteudoTexto, unidade]);
 
-  // Compara em tempo real o novo preço digitado contra o último e o menor preço da tabela EAN.
+  // Compara em tempo real o novo preço digitado contra o último e o menor preço do histórico salvo.
   const comparacaoTempoReal = useMemo(() => {
-    if (!produtoCatalogoEncontrado || !previaPrecoBase) {
+    if (!produtoVinculadoHistorico || !previaPrecoBase) {
       return null;
     }
-    if (previaPrecoBase.unidadeBase !== produtoCatalogoEncontrado.unidadeBase) {
+    if (previaPrecoBase.unidadeBase !== produtoVinculadoHistorico.unidadeBase) {
       return null;
     }
 
-    const baseAnterior = produtoCatalogoEncontrado.ultimoPrecoBase;
+    const baseAnterior = produtoVinculadoHistorico.ultimoPrecoBase;
     if (!baseAnterior || baseAnterior <= 0) {
       return null;
     }
@@ -249,28 +320,28 @@ export function RegistrarScreen({ navigation, route }) {
     const variacaoPct = Math.round(
       ((previaPrecoBase.precoBase - baseAnterior) / baseAnterior) * 100
     );
-    const novoRecorde = previaPrecoBase.precoBase < produtoCatalogoEncontrado.menorPrecoBase;
+    const novoRecorde = previaPrecoBase.precoBase < produtoVinculadoHistorico.menorPrecoBase;
 
     if (novoRecorde) {
       return {
         tipo: 'economia',
         mensagem: `Novo melhor preço! ${
           variacaoPct < 0 ? `${Math.abs(variacaoPct)}% abaixo` : 'Melhor'
-        } do menor valor já registrado (${formatarReais(produtoCatalogoEncontrado.menorPrecoBase)}/${produtoCatalogoEncontrado.unidadeBase}).`,
+        } do menor valor já registrado (${formatarReais(produtoVinculadoHistorico.menorPrecoBase)}/${produtoVinculadoHistorico.unidadeBase}).`,
       };
     }
 
     if (variacaoPct >= 5) {
       return {
         tipo: 'alta',
-        mensagem: `Atenção: está ${variacaoPct}% mais caro do que o último registro (${formatarReais(baseAnterior)}/${produtoCatalogoEncontrado.unidadeBase}).`,
+        mensagem: `Atenção: está ${variacaoPct}% mais caro do que o último registro (${formatarReais(baseAnterior)}/${produtoVinculadoHistorico.unidadeBase}).`,
       };
     }
 
     if (variacaoPct <= -5) {
       return {
         tipo: 'economia',
-        mensagem: `Boa queda: ${Math.abs(variacaoPct)}% mais barato do que o último registro (${formatarReais(baseAnterior)}/${produtoCatalogoEncontrado.unidadeBase}).`,
+        mensagem: `Boa queda: ${Math.abs(variacaoPct)}% mais barato do que o último registro (${formatarReais(baseAnterior)}/${produtoVinculadoHistorico.unidadeBase}).`,
       };
     }
 
@@ -278,7 +349,7 @@ export function RegistrarScreen({ navigation, route }) {
       tipo: 'estavel',
       mensagem: `Preço estável (${variacaoPct >= 0 ? `+${variacaoPct}%` : `${variacaoPct}%`} frente ao último registro).`,
     };
-  }, [previaPrecoBase, produtoCatalogoEncontrado]);
+  }, [previaPrecoBase, produtoVinculadoHistorico]);
 
   function validarFormulario() {
     const novosErros = {};
@@ -339,17 +410,26 @@ export function RegistrarScreen({ navigation, route }) {
       };
 
       const alertaVariacao = avaliarVariacaoNovaCompra(novaCompra, compras);
-      await adicionarCompra(novaCompra);
+      const compraSalva = await adicionarCompra(novaCompra);
+      const chaveSalva = gerarChaveProduto(compraSalva);
 
       limparFormulario();
 
       const mensagemSucesso = alertaVariacao
-        ? `Compra registrada e tabela de códigos atualizada!\n\n${alertaVariacao}`
-        : 'Compra registrada com sucesso! Agora você já pode comparar na aba Comparar.';
+        ? `Compra registrada e histórico de cadastrados atualizado!\n\n${alertaVariacao}`
+        : 'Compra registrada com sucesso! Seu histórico e catálogo de cadastrados foram atualizados.';
 
       Alert.alert('Compra salva', mensagemSucesso, [
         {
-          text: 'Ver comparação',
+          text: 'Ver histórico',
+          onPress: () => navigation.navigate('Historico'),
+        },
+        {
+          text: 'Ver produto',
+          onPress: () => navigation.navigate('DetalheProduto', { chaveProduto: chaveSalva }),
+        },
+        {
+          text: 'Comparar',
           onPress: () => navigation.navigate('Comparar'),
         },
       ]);
@@ -376,7 +456,7 @@ export function RegistrarScreen({ navigation, route }) {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={styles.container} edges={['left', 'right']}>
       {/* Por que behavior="padding" só no iOS? No Android, o sistema já redimensiona a janela
           para o teclado; aplicar padding nos dois pode gerar um espaço vazio duplicado no Android. */}
       <KeyboardAvoidingView
@@ -417,7 +497,7 @@ export function RegistrarScreen({ navigation, route }) {
               >
                 <Ionicons name="list-outline" size={18} color={cores.primariaEscura} />
                 <Text style={styles.textoBotaoCatalogo}>
-                  Cadastrados ({produtosCodigoBarras.length})
+                  Cadastrados ({produtosCadastrados.length})
                 </Text>
               </Pressable>
             </View>
@@ -479,54 +559,54 @@ export function RegistrarScreen({ navigation, route }) {
               </View>
             ) : null}
 
-            {produtoCatalogoEncontrado ? (
+            {produtoVinculadoHistorico ? (
               <View style={styles.cartaoHistoricoEan}>
                 <View style={styles.topoHistoricoEan}>
                   <Ionicons name="analytics-outline" size={18} color={cores.primariaEscura} />
                   <Text style={styles.tituloHistoricoEan}>
-                    Histórico salvo ({produtoCatalogoEncontrado.totalRegistros}{' '}
-                    {produtoCatalogoEncontrado.totalRegistros === 1 ? 'registro' : 'registros'})
+                    Histórico salvo ({produtoVinculadoHistorico.totalRegistros}{' '}
+                    {produtoVinculadoHistorico.totalRegistros === 1 ? 'registro' : 'registros'})
                   </Text>
                 </View>
 
                 <Text style={styles.linhaHistoricoEan}>
                   Último preço:{' '}
                   <Text style={styles.negrito}>
-                    {formatarReais(produtoCatalogoEncontrado.ultimoPreco)}
+                    {formatarReais(produtoVinculadoHistorico.ultimoPreco)}
                   </Text>{' '}
-                  ({formatarReais(produtoCatalogoEncontrado.ultimoPrecoBase)}/
-                  {produtoCatalogoEncontrado.unidadeBase}) em{' '}
-                  {produtoCatalogoEncontrado.ultimoMercado} (
-                  {formatarDataBR(produtoCatalogoEncontrado.ultimaData)})
+                  ({formatarReais(produtoVinculadoHistorico.ultimoPrecoBase)}/
+                  {produtoVinculadoHistorico.unidadeBase}) em{' '}
+                  {produtoVinculadoHistorico.ultimoMercado} (
+                  {formatarDataBR(produtoVinculadoHistorico.ultimaData)})
                 </Text>
 
                 <Text style={styles.linhaHistoricoEan}>
                   Menor preço:{' '}
                   <Text style={styles.textoVerde}>
-                    {formatarReais(produtoCatalogoEncontrado.menorPrecoBase)}/
-                    {produtoCatalogoEncontrado.unidadeBase}
+                    {formatarReais(produtoVinculadoHistorico.menorPrecoBase)}/
+                    {produtoVinculadoHistorico.unidadeBase}
                   </Text>{' '}
-                  em {produtoCatalogoEncontrado.melhorMercado} · Maior:{' '}
-                  {formatarReais(produtoCatalogoEncontrado.maiorPrecoBase)}/
-                  {produtoCatalogoEncontrado.unidadeBase}
+                  em {produtoVinculadoHistorico.melhorMercado} · Maior:{' '}
+                  {formatarReais(produtoVinculadoHistorico.maiorPrecoBase)}/
+                  {produtoVinculadoHistorico.unidadeBase}
                 </Text>
 
-                {produtoCatalogoEncontrado.variacaoPercentual !== null &&
-                produtoCatalogoEncontrado.variacaoPercentual !== undefined ? (
+                {produtoVinculadoHistorico.variacaoPercentual !== null &&
+                produtoVinculadoHistorico.variacaoPercentual !== undefined ? (
                   <Text style={styles.linhaHistoricoEan}>
                     Última variação registrada:{' '}
                     <Text
                       style={
-                        produtoCatalogoEncontrado.variacaoPercentual >= 5
+                        produtoVinculadoHistorico.variacaoPercentual >= 5
                           ? styles.textoVermelho
-                          : produtoCatalogoEncontrado.variacaoPercentual <= -5
+                          : produtoVinculadoHistorico.variacaoPercentual <= -5
                           ? styles.textoVerde
                           : styles.negrito
                       }
                     >
-                      {produtoCatalogoEncontrado.variacaoPercentual > 0
-                        ? `+${Math.round(produtoCatalogoEncontrado.variacaoPercentual)}%`
-                        : `${Math.round(produtoCatalogoEncontrado.variacaoPercentual)}%`}
+                      {produtoVinculadoHistorico.variacaoPercentual > 0
+                        ? `+${Math.round(produtoVinculadoHistorico.variacaoPercentual)}%`
+                        : `${Math.round(produtoVinculadoHistorico.variacaoPercentual)}%`}
                     </Text>
                   </Text>
                 ) : null}
@@ -534,15 +614,17 @@ export function RegistrarScreen({ navigation, route }) {
                 <Pressable
                   onPress={() =>
                     navigation.navigate('DetalheProduto', {
-                      chaveProduto: `ean:${produtoCatalogoEncontrado.codigoBarras}`,
+                      chaveProduto:
+                        produtoVinculadoHistorico.chave ||
+                        gerarChaveProduto(produtoVinculadoHistorico),
                     })
                   }
                   accessibilityRole="button"
-                  accessibilityLabel="Ver histórico completo de preços deste código de barras"
+                  accessibilityLabel="Ver histórico completo de preços deste produto"
                   style={styles.botaoVerHistorico}
                 >
                   <Text style={styles.textoBotaoVerHistorico}>
-                    Ver todas as alterações de preço
+                    Ver histórico completo deste produto
                   </Text>
                   <Ionicons name="arrow-forward" size={16} color={cores.primaria} />
                 </Pressable>
@@ -550,16 +632,47 @@ export function RegistrarScreen({ navigation, route }) {
             ) : null}
           </View>
 
-          <CampoTexto
-            rotulo="Produto *"
-            valor={nome}
-            aoMudarTexto={(texto) => {
-              setNome(texto);
-              if (erros.nome) setErros((ant) => ({ ...ant, nome: undefined }));
-            }}
-            placeholder="Ex.: Arroz branco, Café torrado, Leite integral"
-            erro={erros.nome}
-          />
+          <View style={styles.blocoMercado}>
+            <CampoTexto
+              rotulo="Produto *"
+              valor={nome}
+              aoMudarTexto={(texto) => {
+                setNome(texto);
+                if (erros.nome) setErros((ant) => ({ ...ant, nome: undefined }));
+              }}
+              placeholder="Ex.: Arroz branco, Café torrado, Leite integral"
+              erro={erros.nome}
+            />
+
+            {sugestoesProdutos.length > 0 ? (
+              <View style={styles.caixaSugestoes}>
+                {sugestoesProdutos.map((item) => (
+                  <Pressable
+                    key={item.chave}
+                    onPress={() => preencherComProdutoCatalogo(item)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Vincular ao produto cadastrado ${item.nome}`}
+                    style={({ pressed }) => [
+                      styles.itemSugestao,
+                      pressed && styles.botaoPressionado,
+                    ]}
+                  >
+                    <Ionicons name="time-outline" size={16} color={cores.primaria} />
+                    <View style={styles.textoSugestaoColuna}>
+                      <Text style={styles.nomeSugestao} numberOfLines={1}>
+                        {item.nome}
+                        {item.marca ? ` · ${item.marca}` : ''}
+                      </Text>
+                      <Text style={styles.bairroSugestao} numberOfLines={1}>
+                        Último: {formatarReais(item.ultimoPreco)} ({item.totalRegistros}{' '}
+                        {item.totalRegistros === 1 ? 'registro' : 'registros'})
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+          </View>
 
           <CampoTexto
             rotulo="Marca (opcional)"
@@ -735,7 +848,7 @@ export function RegistrarScreen({ navigation, route }) {
             <Text style={styles.textoBotaoSalvar}>
               {salvando
                 ? 'Salvando compra...'
-                : produtoCatalogoEncontrado
+                : produtoVinculadoHistorico
                 ? 'Salvar atualização de preço'
                 : 'Salvar compra'}
             </Text>
@@ -756,8 +869,13 @@ export function RegistrarScreen({ navigation, route }) {
 
       <CatalogoCodigoBarrasModal
         visivel={modalCatalogoAberto}
-        produtos={produtosCodigoBarras}
+        produtos={produtosCadastrados}
         aoSelecionar={preencherComProdutoCatalogo}
+        aoVerHistorico={(produto) =>
+          navigation.navigate('DetalheProduto', {
+            chaveProduto: produto.chave || gerarChaveProduto(produto),
+          })
+        }
         aoFechar={() => setModalCatalogoAberto(false)}
       />
     </SafeAreaView>

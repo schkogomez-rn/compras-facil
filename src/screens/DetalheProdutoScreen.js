@@ -39,6 +39,7 @@ import {
   converterNumeroDecimal,
   formatarDataBR,
   formatarReais,
+  gerarChaveProduto,
   UNIDADES_DISPONIVEIS,
 } from '../utils/preco';
 
@@ -151,7 +152,7 @@ export function DetalheProdutoScreen({ route, navigation }) {
 
     setSalvandoEdicao(true);
     try {
-      await atualizarCompra({
+      const compraAtualizada = await atualizarCompra({
         ...compraEmEdicao,
         nome: editNome.trim(),
         marca: editMarca.trim(),
@@ -164,12 +165,41 @@ export function DetalheProdutoScreen({ route, navigation }) {
           ? editData.trim()
           : compraEmEdicao.data,
       });
+      const novaChave = gerarChaveProduto(compraAtualizada);
+      if (novaChave && novaChave !== chaveProduto) {
+        navigation.setParams({ chaveProduto: novaChave });
+      }
       setModalEdicaoVisivel(false);
     } catch (erro) {
       Alert.alert('Erro ao salvar', erro?.message || 'Não foi possível atualizar o produto.');
     } finally {
       setSalvandoEdicao(false);
     }
+  }
+
+  function confirmarExclusaoRegistro(registro) {
+    Alert.alert(
+      'Excluir registro',
+      `Deseja excluir a compra de ${formatarReais(registro.preco)} em ${registro.mercado} (${formatarDataBR(registro.data)})?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Excluir',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const eraUltimo = (produtoGeral?.totalRegistros || 0) <= 1;
+              await removerCompra(registro.id);
+              if (eraUltimo) {
+                navigation.goBack();
+              }
+            } catch (erro) {
+              Alert.alert('Erro', erro?.message || 'Não foi possível excluir o registro.');
+            }
+          },
+        },
+      ]
+    );
   }
 
   function confirmarExclusaoProduto() {
@@ -320,9 +350,11 @@ export function DetalheProdutoScreen({ route, navigation }) {
                     screen: 'Registrar',
                     params: {
                       produtoParaAtualizar: {
+                        chave: produto.chave,
                         codigoBarras: produto.codigoBarras || '',
                         nome: produto.nome,
                         marca: produto.marca || '',
+                        mercado: maisRecente?.mercado || '',
                         conteudo: maisRecente?.conteudo || '',
                         unidade: maisRecente?.unidade || 'un',
                       },
@@ -414,6 +446,34 @@ export function DetalheProdutoScreen({ route, navigation }) {
                 Pago: {formatarReais(item.preco)} por {item.conteudo} {item.unidade} ·{' '}
                 {formatarDataBR(item.data)}
               </Text>
+
+              <View style={styles.acoesRegistro}>
+                <Pressable
+                  onPress={() => abrirEdicao(item)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Editar registro de ${formatarDataBR(item.data)} em ${item.mercado}`}
+                  style={({ pressed }) => [
+                    styles.botaoRegistroEditar,
+                    pressed && styles.botaoPressionado,
+                  ]}
+                >
+                  <Ionicons name="create-outline" size={15} color={cores.primaria} />
+                  <Text style={styles.textoRegistroEditar}>Editar</Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => confirmarExclusaoRegistro(item)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Excluir registro de ${formatarDataBR(item.data)} em ${item.mercado}`}
+                  style={({ pressed }) => [
+                    styles.botaoRegistroExcluir,
+                    pressed && styles.botaoPressionado,
+                  ]}
+                >
+                  <Ionicons name="trash-outline" size={15} color={cores.erro} />
+                  <Text style={styles.textoRegistroExcluir}>Excluir</Text>
+                </Pressable>
+              </View>
             </View>
           );
         }}
@@ -875,5 +935,41 @@ const styles = StyleSheet.create({
     fontSize: tipografia.pequeno,
     color: cores.textoSecundario,
     marginTop: 4,
+  },
+  acoesRegistro: {
+    flexDirection: 'row',
+    gap: espacamentos.sm,
+    marginTop: espacamentos.sm,
+    paddingTop: espacamentos.sm,
+    borderTopWidth: 1,
+    borderTopColor: cores.bordaSuave,
+  },
+  botaoRegistroEditar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: espacamentos.sm,
+    paddingVertical: 6,
+    borderRadius: bordas.pequena,
+    backgroundColor: cores.primariaClara,
+  },
+  textoRegistroEditar: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.primariaEscura,
+  },
+  botaoRegistroExcluir: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: espacamentos.sm,
+    paddingVertical: 6,
+    borderRadius: bordas.pequena,
+    backgroundColor: cores.erroClaro,
+  },
+  textoRegistroExcluir: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.erro,
   },
 });

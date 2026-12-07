@@ -85,7 +85,7 @@ function AbasPrincipais() {
         headerRight: () => <BotaoSairCabecalho />,
         tabBarActiveTintColor: cores.primaria,
         tabBarInactiveTintColor: cores.inativo,
-        tabBarLabelStyle: { fontSize: 12, fontWeight: '600', marginBottom: 2 },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '600', marginBottom: 2, textAlign: 'center' },
         tabBarItemStyle: {
           minHeight: TAMANHO_MINIMO_TOQUE,
           justifyContent: 'center',
@@ -121,7 +121,7 @@ function AbasPrincipais() {
       <Tab.Screen
         name="Historico"
         component={HistoricoScreen}
-        options={{ title: 'Histórico', tabBarLabel: 'Histórico' }}
+        options={{ title: 'Lista de Compras', tabBarLabel: 'Lista de Compras' }}
       />
       {ATIVAR_ABA_MERCADOS_SPRINT_2 ? (
         <Tab.Screen
@@ -179,7 +179,7 @@ export function AppNavigator() {
             <Stack.Screen
               name="LeitorCodigo"
               component={LeitorCodigoScreen}
-              options={{ title: 'Ler código de barras' }}
+              options={{ title: 'Reconhecer produto' }}
             />
           </>
         ) : (

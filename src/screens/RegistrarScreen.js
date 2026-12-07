@@ -27,6 +27,7 @@ import { CatalogoCodigoBarrasModal } from '../components/CatalogoCodigoBarrasMod
 import { SeletorMercadoModal } from '../components/SeletorMercadoModal';
 import { useCompras } from '../context/ComprasContext';
 import { buscarProdutoPorCodigoBarras } from '../services/openFoodFacts';
+import { extrairQuantidadeUnidadeDeTexto } from '../services/reconhecimentoProduto';
 import { bordas, cores, espacamentos, TAMANHO_MINIMO_TOQUE, tipografia } from '../theme';
 import { avaliarVariacaoNovaCompra } from '../utils/alertasOrcamento';
 import {
@@ -68,9 +69,11 @@ export function RegistrarScreen({ navigation, route }) {
   const [produtoCatalogoEncontrado, setProdutoCatalogoEncontrado] = useState(null);
   const [codigoParaConsultar, setCodigoParaConsultar] = useState('');
 
-  // Parâmetros vindos de LeitorCodigo, MercadosScreen ou DetalheProdutoScreen.
+  // Parâmetros vindos de LeitorCodigo (IA ou EAN), MercadosScreen ou DetalheProdutoScreen.
   const codigoBarrasLido = route?.params?.codigoBarrasLido;
   const lidoEm = route?.params?.lidoEm;
+  const produtoReconhecido = route?.params?.produtoReconhecido;
+  const reconhecidoEm = route?.params?.reconhecidoEm;
   const mercadoInicial = route?.params?.mercadoInicial;
   const produtoParaAtualizar = route?.params?.produtoParaAtualizar;
   const atualizadoEmParam = route?.params?.atualizadoEm;
@@ -103,6 +106,76 @@ export function RegistrarScreen({ navigation, route }) {
       setProdutoCatalogoEncontrado(null);
     }
   }, [codigoBarrasLido, lidoEm]);
+
+  useEffect(() => {
+    if (!produtoReconhecido) {
+      return;
+    }
+
+    const chaveAlvo =
+      produtoReconhecido.chave || gerarChaveProduto(produtoReconhecido);
+    const cadastradoExistente = buscarCadastradoPorChave(chaveAlvo);
+
+    setCodigoBarras(produtoReconhecido.codigoBarras || cadastradoExistente?.codigoBarras || '');
+    setNome(produtoReconhecido.nome || cadastradoExistente?.nome || '');
+    setMarca(produtoReconhecido.marca ?? cadastradoExistente?.marca ?? '');
+
+    if (produtoReconhecido.mercado) {
+      setMercado(produtoReconhecido.mercado);
+    } else if (cadastradoExistente?.ultimoMercado) {
+      setMercado(cadastradoExistente.ultimoMercado);
+    }
+
+    const conteudoFinal = produtoReconhecido.conteudo || cadastradoExistente?.conteudoPadrao || '';
+    if (conteudoFinal) {
+      setConteudoTexto(String(conteudoFinal).replace('.', ','));
+    }
+
+    const unidadeFinal = produtoReconhecido.unidade || cadastradoExistente?.unidadePadrao || '';
+    if (unidadeFinal) {
+      setUnidade(unidadeFinal);
+    }
+
+    if (produtoReconhecido.preco) {
+      setPrecoTexto(String(Number(produtoReconhecido.preco).toFixed(2)).replace('.', ','));
+    } else {
+      setPrecoTexto('');
+    }
+
+    setProdutoCatalogoEncontrado(cadastradoExistente || null);
+    setErros({});
+
+    const origem = produtoReconhecido.origem;
+    if (origem === 'ia') {
+      setStatusConsulta({
+        tipo: 'sucesso',
+        mensagem: produtoReconhecido.preco
+          ? 'Produto e preço da etiqueta preenchidos pelo reconhecimento da câmera. Confira os dados e salve!'
+          : cadastradoExistente
+          ? 'Produto reconhecido pela câmera e vinculado ao seu histórico. Informe o novo preço!'
+          : 'Produto reconhecido pela câmera em destaque. Confira os dados e informe o preço!',
+      });
+    } else if (origem === 'catalogo_ean') {
+      setStatusConsulta({
+        tipo: 'sucesso',
+        mensagem:
+          'Produto carregado do seu catálogo via código de barras. Informe o novo preço para atualizar!',
+      });
+    } else if (origem === 'openfoodfacts') {
+      setStatusConsulta({
+        tipo: 'sucesso',
+        mensagem:
+          'Novo produto preenchido via Open Food Facts. Confira a embalagem e informe o preço!',
+      });
+    } else {
+      setStatusConsulta({
+        tipo: 'aviso',
+        mensagem:
+          produtoReconhecido.observacao ||
+          'Código de barras preenchido. Complete nome e preço para cadastrar.',
+      });
+    }
+  }, [buscarCadastradoPorChave, produtoReconhecido, reconhecidoEm]);
 
   useEffect(() => {
     if (mercadoInicial) {
@@ -188,6 +261,16 @@ export function RegistrarScreen({ navigation, route }) {
           }
           if (resultadoApi.marca) {
             setMarca(resultadoApi.marca);
+          }
+          if (resultadoApi.quantidadeSugerida) {
+            const { conteudo: qtdExtraida, unidade: unidExtraida } =
+              extrairQuantidadeUnidadeDeTexto(resultadoApi.quantidadeSugerida);
+            if (qtdExtraida) {
+              setConteudoTexto(String(qtdExtraida).replace('.', ','));
+            }
+            if (unidExtraida) {
+              setUnidade(unidExtraida);
+            }
           }
           setStatusConsulta({
             tipo: 'sucesso',
@@ -416,12 +499,12 @@ export function RegistrarScreen({ navigation, route }) {
       limparFormulario();
 
       const mensagemSucesso = alertaVariacao
-        ? `Compra registrada e histórico de cadastrados atualizado!\n\n${alertaVariacao}`
-        : 'Compra registrada com sucesso! Seu histórico e catálogo de cadastrados foram atualizados.';
+        ? `Compra registrada e lista de compras atualizada!\n\n${alertaVariacao}`
+        : 'Compra registrada com sucesso! Sua lista de compras e catálogo de cadastrados foram atualizados.';
 
       Alert.alert('Compra salva', mensagemSucesso, [
         {
-          text: 'Ver histórico',
+          text: 'Ver lista de compras',
           onPress: () => navigation.navigate('Historico'),
         },
         {
@@ -469,21 +552,36 @@ export function RegistrarScreen({ navigation, route }) {
         >
           <View style={styles.blocoScanner}>
             <View style={styles.cabecalhoScanner}>
-              <Text style={styles.tituloSecao}>Código de barras (consulta e atualização)</Text>
+              <Text style={styles.tituloSecao}>
+                Câmera inteligente (produto em destaque ou código)
+              </Text>
             </View>
+
+            <Pressable
+              onPress={() => navigation.navigate('LeitorCodigo', { modoInicial: 'produto' })}
+              accessibilityRole="button"
+              accessibilityLabel="Reconhecer produto em destaque usando a câmera com IA"
+              style={({ pressed }) => [
+                styles.botaoReconhecerDestaque,
+                pressed && styles.botaoPressionado,
+              ]}
+            >
+              <Ionicons name="sparkles-outline" size={18} color={cores.textoClaro} />
+              <Text style={styles.textoBotaoCamera}>Reconhecer produto pela câmera</Text>
+            </Pressable>
 
             <View style={styles.linhaBotoesScanner}>
               <Pressable
-                onPress={() => navigation.navigate('LeitorCodigo')}
+                onPress={() => navigation.navigate('LeitorCodigo', { modoInicial: 'codigo' })}
                 accessibilityRole="button"
                 accessibilityLabel="Abrir leitor de código de barras pela câmera"
                 style={({ pressed }) => [
-                  styles.botaoCamera,
+                  styles.botaoCodigoBarrasSecundario,
                   pressed && styles.botaoPressionado,
                 ]}
               >
-                <Ionicons name="barcode-outline" size={18} color={cores.textoClaro} />
-                <Text style={styles.textoBotaoCamera}>Ler com câmera</Text>
+                <Ionicons name="barcode-outline" size={18} color={cores.primariaEscura} />
+                <Text style={styles.textoBotaoCatalogo}>Ler código</Text>
               </Pressable>
 
               <Pressable
@@ -909,6 +1007,30 @@ const styles = StyleSheet.create({
     fontSize: tipografia.pequeno,
     fontWeight: '700',
     color: cores.texto,
+  },
+  botaoReconhecerDestaque: {
+    minHeight: TAMANHO_MINIMO_TOQUE,
+    paddingHorizontal: espacamentos.md,
+    borderRadius: bordas.media,
+    backgroundColor: cores.primaria,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: espacamentos.xs,
+    marginBottom: espacamentos.sm,
+  },
+  botaoCodigoBarrasSecundario: {
+    flex: 1,
+    minHeight: TAMANHO_MINIMO_TOQUE,
+    paddingHorizontal: espacamentos.sm,
+    borderRadius: bordas.media,
+    backgroundColor: cores.fundo,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
   },
   linhaBotoesScanner: {
     flexDirection: 'row',

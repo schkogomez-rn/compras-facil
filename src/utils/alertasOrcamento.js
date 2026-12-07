@@ -7,7 +7,9 @@
  */
 
 import {
+  agruparPorProduto,
   calcularPrecoBase,
+  formatarDataBR,
   formatarReais,
   gerarChaveProduto,
   hojeISO,
@@ -257,4 +259,149 @@ export function avaliarVariacaoNovaCompra(novaCompra, comprasExistentes) {
   }
 
   return null;
+}
+
+/**
+ * Gera notificações comparativas de alterações de valores a cada mês:
+ * 1) Compara o gasto total de cada mês com o mês anterior que possui registros;
+ * 2) Compara a evolução de preço de cada produto entre compras/meses consecutivos.
+ * Cada notificação recebe um id determinístico para permitir limpeza persistente sem ocultar novas alterações.
+ */
+export function gerarNotificacoesComparativasMensais(compras = []) {
+  if (!Array.isArray(compras) || compras.length === 0) {
+    return [];
+  }
+
+  const notificacoes = [];
+
+  // 1) Comparativo mensal do gasto total (mês vs mês anterior com compras).
+  const totaisPorMes = new Map();
+  for (const compra of compras) {
+    if (typeof compra?.data !== 'string' || compra.data.length < 7) {
+      continue;
+    }
+    const prefixoMes = compra.data.slice(0, 7);
+    const acumulado = totaisPorMes.get(prefixoMes) || { total: 0, quantidade: 0 };
+    acumulado.total += Number(compra.preco) || 0;
+    acumulado.quantidade += 1;
+    totaisPorMes.set(prefixoMes, acumulado);
+  }
+
+  const mesesOrdenados = Array.from(totaisPorMes.keys()).sort((a, b) => a.localeCompare(b));
+  for (let i = 1; i < mesesOrdenados.length; i += 1) {
+    const mesAnterior = mesesOrdenados[i - 1];
+    const mesAtual = mesesOrdenados[i];
+    const dadosAnterior = totaisPorMes.get(mesAnterior);
+    const dadosAtual = totaisPorMes.get(mesAtual);
+
+    if (!dadosAnterior || dadosAnterior.total <= 0 || !dadosAtual) {
+      continue;
+    }
+
+    const diferenca = dadosAtual.total - dadosAnterior.total;
+    if (Math.abs(diferenca) < 0.01) {
+      continue;
+    }
+
+    const percentual = Math.round((diferenca / dadosAnterior.total) * 100);
+    const direcao = diferenca > 0 ? 'alta' : 'queda';
+    const nomeMesAtual = formatarMesAnoLegivel(mesAtual);
+    const nomeMesAnterior = formatarMesAnoLegivel(mesAnterior);
+
+    notificacoes.push({
+      id: `mes:${mesAtual}:${mesAnterior}:${dadosAtual.total.toFixed(2)}:${dadosAnterior.total.toFixed(2)}`,
+      categoria: 'mensal',
+      direcao,
+      mesAtual,
+      mesAnterior,
+      rotuloMes: nomeMesAtual,
+      dataReferencia: `${mesAtual}-31`,
+      percentual,
+      diferencaReais: diferenca,
+      valorAnteriorTexto: formatarReais(dadosAnterior.total),
+      valorAtualTexto: formatarReais(dadosAtual.total),
+      titulo:
+        direcao === 'alta'
+          ? `Gasto mensal subiu ${Math.abs(percentual)}% em ${nomeMesAtual}`
+          : `Gasto mensal caiu ${Math.abs(percentual)}% em ${nomeMesAtual}`,
+      descricao: `Passou de ${formatarReais(dadosAnterior.total)} (${nomeMesAnterior}) para ${formatarReais(dadosAtual.total)} (${
+        direcao === 'alta' ? '+' : '-'
+      }${formatarReais(Math.abs(diferenca))}).`,
+    });
+  }
+
+  // 2) Comparativo de alteração de preço por produto entre compras/meses.
+  const produtosAgrupados = agruparPorProduto(compras);
+  for (const grupo of produtosAgrupados) {
+    if (!Array.isArray(grupo.compras) || grupo.compras.length < 2) {
+      continue;
+    }
+
+    // Ordena cronologicamente (mais antiga -> mais recente) para gerar cada variação detectada.
+    const cronologicas = [...grupo.compras].reverse();
+    for (let i = 1; i < cronologicas.length; i += 1) {
+      const anterior = cronologicas[i - 1];
+      const atual = cronologicas[i];
+
+      if (!anterior?.precoBase || anterior.precoBase <= 0 || !atual?.precoBase) {
+        continue;
+      }
+
+      const diferencaBase = atual.precoBase - anterior.precoBase;
+      if (Math.abs(diferencaBase) < 0.01) {
+        continue;
+      }
+
+      const percentual = Math.round((diferencaBase / anterior.precoBase) * 100);
+      const direcao = diferencaBase > 0 ? 'alta' : 'queda';
+      const mesAtual = String(atual.data || '').slice(0, 7);
+      const mesAnterior = String(anterior.data || '').slice(0, 7);
+      const nomeMesAtual = formatarMesAnoLegivel(mesAtual);
+      const nomeMesAnterior = formatarMesAnoLegivel(mesAnterior);
+      const mesmoMes = mesAtual === mesAnterior;
+
+      const rotuloPercentual =
+        Math.abs(percentual) >= 1
+          ? `${Math.abs(percentual)}%`
+          : formatarReais(Math.abs(diferencaBase));
+
+      notificacoes.push({
+        id: `prod:${grupo.chave}:${atual.id}:${anterior.id}`,
+        categoria: 'produto',
+        chaveProduto: grupo.chave,
+        nomeProduto: grupo.nome,
+        marca: grupo.marca || '',
+        direcao,
+        mesAtual,
+        mesAnterior,
+        rotuloMes: nomeMesAtual || formatarDataBR(atual.data),
+        dataReferencia: atual.data || '',
+        percentual,
+        diferencaReais: diferencaBase,
+        valorAnteriorTexto: `${formatarReais(anterior.precoBase)}/${anterior.unidadeBase}`,
+        valorAtualTexto: `${formatarReais(atual.precoBase)}/${atual.unidadeBase}`,
+        mercadoAtual: atual.mercado || '',
+        mercadoAnterior: anterior.mercado || '',
+        titulo:
+          direcao === 'alta'
+            ? `${grupo.nome} subiu ${rotuloPercentual}`
+            : `${grupo.nome} caiu ${rotuloPercentual}`,
+        descricao: mesmoMes
+          ? `De ${formatarReais(anterior.precoBase)}/${anterior.unidadeBase} (${formatarDataBR(anterior.data)}) para ${formatarReais(atual.precoBase)}/${atual.unidadeBase} (${formatarDataBR(atual.data)}) em ${atual.mercado}.`
+          : `De ${formatarReais(anterior.precoBase)}/${anterior.unidadeBase} (${nomeMesAnterior}) para ${formatarReais(atual.precoBase)}/${atual.unidadeBase} (${nomeMesAtual}) em ${atual.mercado}.`,
+      });
+    }
+  }
+
+  return notificacoes.sort((a, b) => {
+    const cmpData = (b.dataReferencia || '').localeCompare(a.dataReferencia || '');
+    if (cmpData !== 0) {
+      return cmpData;
+    }
+    // Prioriza resumo mensal no topo de cada mês.
+    if (a.categoria !== b.categoria) {
+      return a.categoria === 'mensal' ? -1 : 1;
+    }
+    return Math.abs(b.percentual || 0) - Math.abs(a.percentual || 0);
+  });
 }

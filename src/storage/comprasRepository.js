@@ -26,6 +26,12 @@ function chaveMercadosCustomizados(userId) {
     : '@comprasfacil:mercados_editados:v1';
 }
 
+function chaveNotificacoesComparacaoLimpas(userId) {
+  return userId
+    ? `@comprasfacil:notif_comparacao_limpas:${userId}:v1`
+    : '@comprasfacil:notif_comparacao_limpas:v1';
+}
+
 // Por que isolar o AsyncStorage aqui?
 // Se trocarmos o AsyncStorage por SecureStore ou SQLite no futuro, alteramos apenas este arquivo,
 // sem precisar mexer em nenhuma tela nem nos Contextos.
@@ -124,6 +130,39 @@ export async function salvarMercadosCustomizados(mapaMercados, userId) {
   } catch (erro) {
     console.warn('Falha ao salvar mercados editados:', erro);
     throw new Error('Não foi possível salvar as alterações do mercado no aparelho.');
+  }
+}
+
+/**
+ * Lê os IDs das notificações comparativas que o usuário já limpou/dispensou.
+ */
+export async function carregarNotificacoesComparacaoLimpas(userId) {
+  try {
+    const textoSalvo = await AsyncStorage.getItem(chaveNotificacoesComparacaoLimpas(userId));
+    if (!textoSalvo) {
+      return [];
+    }
+
+    const dados = JSON.parse(textoSalvo);
+    return Array.isArray(dados) ? dados.map(String) : [];
+  } catch (erro) {
+    console.warn('Falha ao ler notificações comparativas limpas:', erro);
+    return [];
+  }
+}
+
+/**
+ * Salva os IDs das notificações comparativas limpas pelo usuário no AsyncStorage.
+ */
+export async function salvarNotificacoesComparacaoLimpas(listaIds, userId) {
+  try {
+    const idsSeguros = Array.isArray(listaIds) ? Array.from(new Set(listaIds.map(String))) : [];
+    await AsyncStorage.setItem(
+      chaveNotificacoesComparacaoLimpas(userId),
+      JSON.stringify(idsSeguros)
+    );
+  } catch (erro) {
+    console.warn('Falha ao salvar notificações comparativas limpas:', erro);
   }
 }
 

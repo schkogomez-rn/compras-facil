@@ -35,11 +35,14 @@ import {
 import {
   carregarCompras,
   carregarMercadosCustomizados,
+  carregarNotificacoesComparacaoLimpas,
   carregarOrcamentoMensal,
   salvarCompras,
   salvarMercadosCustomizados,
+  salvarNotificacoesComparacaoLimpas,
   salvarOrcamentoMensal,
 } from '../storage/comprasRepository';
+import { gerarNotificacoesComparativasMensais } from '../utils/alertasOrcamento';
 import {
   agruparPorProduto,
   calcularPrecoBase,
@@ -231,6 +234,7 @@ export function ComprasProvider({ children }) {
   const [mercados, setMercados] = useState(MERCADOS_NATAL);
   const [mercadosVemDaNuvem, setMercadosVemDaNuvem] = useState(false);
   const [catalogoRemotoCodigoBarras, setCatalogoRemotoCodigoBarras] = useState(null);
+  const [idsNotificacoesLimpas, setIdsNotificacoesLimpas] = useState([]);
   const [carregando, setCarregando] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
   const [erroPersistencia, setErroPersistencia] = useState('');
@@ -359,6 +363,7 @@ export function ComprasProvider({ children }) {
       setMercados(MERCADOS_NATAL);
       setMercadosVemDaNuvem(false);
       setCatalogoRemotoCodigoBarras(null);
+      setIdsNotificacoesLimpas([]);
       setCarregando(false);
       setStatusNuvem('local');
       setMensagemNuvem('Faça login para sincronizar com o Supabase');
@@ -372,11 +377,13 @@ export function ComprasProvider({ children }) {
       setErroPersistencia('');
 
       try {
-        const [comprasSalvas, orcamentoSalvo, mercadosEditados] = await Promise.all([
-          carregarCompras(userId),
-          carregarOrcamentoMensal(userId),
-          carregarMercadosCustomizados(userId),
-        ]);
+        const [comprasSalvas, orcamentoSalvo, mercadosEditados, notificacoesLimpasSalvas] =
+          await Promise.all([
+            carregarCompras(userId),
+            carregarOrcamentoMensal(userId),
+            carregarMercadosCustomizados(userId),
+            carregarNotificacoesComparacaoLimpas(userId),
+          ]);
 
         const { lista: comprasIniciais, inicializouPadrao } = prepararComprasIniciais(comprasSalvas);
         if (inicializouPadrao) {
@@ -390,6 +397,7 @@ export function ComprasProvider({ children }) {
           setCompras(comprasIniciais);
           setOrcamentoMensalState(orcamentoSalvo);
           setMercados(aplicarEdicoesMercados(MERCADOS_NATAL, mercadosEditados));
+          setIdsNotificacoesLimpas(notificacoesLimpasSalvas);
         }
       } catch (erro) {
         if (ativo) {
@@ -683,6 +691,48 @@ export function ComprasProvider({ children }) {
     [compras]
   );
 
+  // Notificações comparativas de alterações de valores a cada mês (gasto mensal + produtos).
+  const todasNotificacoesComparacao = useMemo(
+    () => gerarNotificacoesComparativasMensais(compras),
+    [compras]
+  );
+
+  const notificacoesComparacao = useMemo(() => {
+    if (idsNotificacoesLimpas.length === 0) {
+      return todasNotificacoesComparacao;
+    }
+    const conjuntoLimpas = new Set(idsNotificacoesLimpas);
+    return todasNotificacoesComparacao.filter((item) => !conjuntoLimpas.has(item.id));
+  }, [idsNotificacoesLimpas, todasNotificacoesComparacao]);
+
+  const limparNotificacoesComparacao = useCallback(async () => {
+    const novosIds = Array.from(
+      new Set([
+        ...idsNotificacoesLimpas,
+        ...todasNotificacoesComparacao.map((item) => item.id),
+      ])
+    );
+    setIdsNotificacoesLimpas(novosIds);
+    await salvarNotificacoesComparacaoLimpas(novosIds, userId);
+  }, [idsNotificacoesLimpas, todasNotificacoesComparacao, userId]);
+
+  const dispensarNotificacaoComparacao = useCallback(
+    async (idNotificacao) => {
+      if (!idNotificacao) {
+        return;
+      }
+      const novosIds = Array.from(new Set([...idsNotificacoesLimpas, String(idNotificacao)]));
+      setIdsNotificacoesLimpas(novosIds);
+      await salvarNotificacoesComparacaoLimpas(novosIds, userId);
+    },
+    [idsNotificacoesLimpas, userId]
+  );
+
+  const restaurarNotificacoesComparacao = useCallback(async () => {
+    setIdsNotificacoesLimpas([]);
+    await salvarNotificacoesComparacaoLimpas([], userId);
+  }, [userId]);
+
   const buscarProdutoPorChave = useCallback(
     (chaveProduto) => produtosAgrupados.find((grupo) => grupo.chave === chaveProduto) || null,
     [produtosAgrupados]
@@ -704,6 +754,8 @@ export function ComprasProvider({ children }) {
       produtosAgrupados,
       produtosCadastrados,
       produtosCodigoBarras,
+      notificacoesComparacao,
+      totalNotificacoesComparacaoGeradas: todasNotificacoesComparacao.length,
       orcamentoMensal,
       mercados,
       mercadosVemDaNuvem,
@@ -722,12 +774,17 @@ export function ComprasProvider({ children }) {
       buscarMercadoPorId,
       buscarCatalogoPorCodigoBarras,
       sincronizarComNuvem,
+      limparNotificacoesComparacao,
+      dispensarNotificacaoComparacao,
+      restaurarNotificacoesComparacao,
     }),
     [
       comprasOrdenadas,
       produtosAgrupados,
       produtosCadastrados,
       produtosCodigoBarras,
+      notificacoesComparacao,
+      todasNotificacoesComparacao.length,
       orcamentoMensal,
       mercados,
       mercadosVemDaNuvem,
@@ -746,6 +803,9 @@ export function ComprasProvider({ children }) {
       buscarMercadoPorId,
       buscarCatalogoPorCodigoBarras,
       sincronizarComNuvem,
+      limparNotificacoesComparacao,
+      dispensarNotificacaoComparacao,
+      restaurarNotificacoesComparacao,
     ]
   );
 

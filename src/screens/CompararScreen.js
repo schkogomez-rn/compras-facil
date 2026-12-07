@@ -1,11 +1,11 @@
 /**
  * Arquivo: src/screens/CompararScreen.js
- * Papel na arquitetura: Tela principal (aba Comparar). Navegação fluida em etapas:
- * 1) Visão anual com gasto acumulado (zerado a cada fim de ano) e grade dos 12 meses com datas e gastos;
- * 2) Ao selecionar um mês, exibe a lista de compras com o nome e o último valor pago de cada item;
- * 3) Ao selecionar um item da lista, abre a tela DetalheProduto com os detalhes completos.
+ * Papel na arquitetura: Tela inicial (aba Comparar). Exibe status da nuvem, atalho para
+ * reconhecimento de produto pela câmera, resumo de gastos do mês/ano e feed de notificações
+ * comparativas de alterações de valores a cada mês (alta ou queda no gasto mensal e nos
+ * preços dos produtos), com botão para limpar as notificações de comparação.
  * Conceitos demonstrados: Consumo de Contexto (useCompras), filtragem com useMemo,
- * navegação passando parâmetros serializáveis, FlatList com keyExtractor e pull-to-refresh.
+ * FlatList com cabeçalho, navegação com parâmetros serializáveis e pull-to-refresh.
  */
 
 import React, { useMemo, useState } from 'react';
@@ -13,18 +13,14 @@ import {
   ActivityIndicator,
   FlatList,
   Pressable,
-  RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { EstadoVazio } from '../components/EstadoVazio';
 import { ResumoOrcamento } from '../components/ResumoOrcamento';
-import { SeletorMeses } from '../components/SeletorMeses';
 import { useCompras } from '../context/ComprasContext';
 import {
   bordas,
@@ -34,15 +30,18 @@ import {
   TAMANHO_MINIMO_TOQUE,
   tipografia,
 } from '../theme';
-import {
-  calcularResumoPorMesesDoAno,
-  calcularVariacaoProduto,
-} from '../utils/alertasOrcamento';
-import { agruparPorProduto, formatarReais, hojeISO } from '../utils/preco';
+import { calcularVariacaoProduto } from '../utils/alertasOrcamento';
+import { hojeISO } from '../utils/preco';
 
 export function CompararScreen({ navigation }) {
   const {
     compras,
+    produtosAgrupados,
+    notificacoesComparacao,
+    totalNotificacoesComparacaoGeradas,
+    limparNotificacoesComparacao,
+    dispensarNotificacaoComparacao,
+    restaurarNotificacoesComparacao,
     carregando,
     sincronizando,
     statusNuvem,
@@ -51,117 +50,49 @@ export function CompararScreen({ navigation }) {
     erroPersistencia,
   } = useCompras();
 
+  const [filtroTipo, setFiltroTipo] = useState('todas'); // 'todas' | 'alta' | 'queda'
+
   const dataAtualISO = hojeISO();
-  const anoAtualCalendario = Number(dataAtualISO.slice(0, 4)) || new Date().getFullYear();
-  const mesAtualCalendario = dataAtualISO.slice(5, 7) || '01';
-  const prefixoMesAtualCalendario = `${anoAtualCalendario}-${mesAtualCalendario}`;
-
-  const [anoSelecionado, setAnoSelecionado] = useState(anoAtualCalendario);
-  const [mesAberto, setMesAberto] = useState(null);
-  const [busca, setBusca] = useState('');
-
-  const resumoMeses = useMemo(
-    () => calcularResumoPorMesesDoAno(compras, anoSelecionado),
-    [compras, anoSelecionado]
-  );
-
-  // Na visão geral dos meses, destaca o mês corrente (se for o ano atual) ou o último mês com registro.
-  const mesReferenciaResumo = useMemo(() => {
-    if (mesAberto) {
-      return mesAberto;
-    }
-    if (anoSelecionado === anoAtualCalendario) {
-      return mesAtualCalendario;
-    }
-    const ultimoComRegistro = [...resumoMeses]
-      .reverse()
-      .find((mes) => mes.quantidadeCompras > 0);
-    return ultimoComRegistro ? ultimoComRegistro.mesNumero : '01';
-  }, [mesAberto, anoSelecionado, anoAtualCalendario, mesAtualCalendario, resumoMeses]);
-
-  const prefixoMesAberto = mesAberto ? `${anoSelecionado}-${mesAberto}` : null;
-  const mesReferenciaISO = `${anoSelecionado}-${mesReferenciaResumo}-01`;
-
-  const resumoMesAberto = useMemo(() => {
-    if (!mesAberto) {
-      return null;
-    }
-    return resumoMeses.find((mes) => mes.mesNumero === mesAberto) || null;
-  }, [mesAberto, resumoMeses]);
-
-  const comprasDoMes = useMemo(() => {
-    if (!prefixoMesAberto) {
-      return [];
-    }
-    return compras.filter(
-      (compra) => typeof compra.data === 'string' && compra.data.startsWith(prefixoMesAberto)
-    );
-  }, [compras, prefixoMesAberto]);
-
-  const produtosDoMes = useMemo(() => agruparPorProduto(comprasDoMes), [comprasDoMes]);
-
-  const produtosFiltrados = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-    if (!termo) {
-      return produtosDoMes;
-    }
-    return produtosDoMes.filter(
-      (item) =>
-        item.nome.toLowerCase().includes(termo) ||
-        (item.marca || '').toLowerCase().includes(termo)
-    );
-  }, [busca, produtosDoMes]);
+  const anoAtual = Number(dataAtualISO.slice(0, 4)) || new Date().getFullYear();
 
   const totalProdutosEmAlta = useMemo(() => {
     let contagem = 0;
-    for (const grupo of produtosDoMes) {
+    for (const grupo of produtosAgrupados) {
       const variacao = calcularVariacaoProduto(grupo);
       if (variacao && variacao.tipo === 'alta') {
         contagem += 1;
       }
     }
     return contagem;
-  }, [produtosDoMes]);
+  }, [produtosAgrupados]);
 
-  function abrirMes(numeroMes) {
-    setMesAberto(numeroMes);
-    setBusca('');
-  }
+  const totalAltas = useMemo(
+    () => notificacoesComparacao.filter((item) => item.direcao === 'alta').length,
+    [notificacoesComparacao]
+  );
 
-  function voltarParaMeses() {
-    setMesAberto(null);
-    setBusca('');
-  }
+  const totalQuedas = useMemo(
+    () => notificacoesComparacao.filter((item) => item.direcao === 'queda').length,
+    [notificacoesComparacao]
+  );
 
-  function alterarAno(novoAno) {
-    setAnoSelecionado(novoAno);
-    setBusca('');
-  }
+  const notificacoesFiltradas = useMemo(() => {
+    if (filtroTipo === 'todas') {
+      return notificacoesComparacao;
+    }
+    return notificacoesComparacao.filter((item) => item.direcao === filtroTipo);
+  }, [filtroTipo, notificacoesComparacao]);
 
-  function navegarMes(deslocamento) {
-    if (!mesAberto) {
+  function abrirNotificacao(notificacao) {
+    if (notificacao.categoria === 'produto' && notificacao.chaveProduto) {
+      navigation.navigate('DetalheProduto', {
+        chaveProduto: notificacao.chaveProduto,
+        prefixoMes: notificacao.mesAtual || null,
+      });
       return;
     }
-    const indiceAtual = Number(mesAberto) - 1 + deslocamento;
-    if (indiceAtual < 0) {
-      setAnoSelecionado((ano) => ano - 1);
-      setMesAberto('12');
-    } else if (indiceAtual > 11) {
-      setAnoSelecionado((ano) => ano + 1);
-      setMesAberto('01');
-    } else {
-      setMesAberto(String(indiceAtual + 1).padStart(2, '0'));
-    }
-    setBusca('');
-  }
 
-  function abrirDetalheProduto(chaveProduto) {
-    // CONCEITO: Navegação com parâmetros serializáveis — abre os detalhes em outra tela
-    // somente após a seleção de um item da lista.
-    navigation.navigate('DetalheProduto', {
-      chaveProduto,
-      prefixoMes: prefixoMesAberto,
-    });
+    navigation.navigate('Historico');
   }
 
   const iconeNuvem =
@@ -176,8 +107,17 @@ export function CompararScreen({ navigation }) {
       ? cores.primaria
       : cores.erro;
 
-  const barraSincronizacao = (
-    <View>
+  if (carregando) {
+    return (
+      <SafeAreaView style={styles.centralizado} edges={['left', 'right']}>
+        <ActivityIndicator size="large" color={cores.primaria} />
+        <Text style={styles.textoCarregando}>Carregando suas compras...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  const cabecalhoLista = (
+    <View style={styles.cabecalhoContainer}>
       {erroPersistencia ? (
         <View style={styles.bannerErro}>
           <Text style={styles.textoErro}>{erroPersistencia}</Text>
@@ -211,199 +151,279 @@ export function CompararScreen({ navigation }) {
           <Ionicons name="refresh-outline" size={15} color={cores.primaria} />
         ) : null}
       </Pressable>
-    </View>
-  );
 
-  if (carregando) {
-    return (
-      <SafeAreaView style={styles.centralizado} edges={['left', 'right']}>
-        <ActivityIndicator size="large" color={cores.primaria} />
-        <Text style={styles.textoCarregando}>Carregando suas compras...</Text>
-      </SafeAreaView>
-    );
-  }
+      <Pressable
+        onPress={() => navigation.navigate('LeitorCodigo', { modoInicial: 'produto' })}
+        accessibilityRole="button"
+        accessibilityLabel="Reconhecer produto em destaque pela câmera para comparar preços"
+        style={({ pressed }) => [
+          styles.botaoCameraRapida,
+          pressed && styles.barraPressionada,
+        ]}
+      >
+        <View style={styles.iconeCameraRapida}>
+          <Ionicons name="scan-outline" size={20} color={cores.textoClaro} />
+        </View>
+        <View style={styles.blocoTextoCameraRapida}>
+          <Text style={styles.tituloCameraRapida}>Reconhecer produto pela câmera</Text>
+          <Text style={styles.subtituloCameraRapida}>
+            Destaque a embalagem ou leia o código para comparar preços
+          </Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={cores.primaria} />
+      </Pressable>
 
-  // ETAPA 1: Visão dos 12 meses do ano (com gasto por mês, datas e acumulado anual)
-  if (!mesAberto) {
-    return (
-      <SafeAreaView style={styles.container} edges={['left', 'right']}>
-        <ScrollView
-          contentContainerStyle={styles.conteudoVisaoMeses}
-          refreshControl={
-            <RefreshControl refreshing={sincronizando} onRefresh={sincronizarComNuvem} />
-          }
-          showsVerticalScrollIndicator={false}
-        >
-          {barraSincronizacao}
+      <ResumoOrcamento
+        compras={compras}
+        totalProdutosEmAlta={totalProdutosEmAlta}
+        mesReferenciaISO={dataAtualISO}
+        anoReferencia={anoAtual}
+      />
 
-          <ResumoOrcamento
-            compras={compras}
-            mesReferenciaISO={mesReferenciaISO}
-            anoReferencia={anoSelecionado}
-          />
-
-          <SeletorMeses
-            anoSelecionado={anoSelecionado}
-            aoMudarAno={alterarAno}
-            prefixoMesAtualCalendario={prefixoMesAtualCalendario}
-            aoAbrirMes={abrirMes}
-            resumoMeses={resumoMeses}
-          />
-        </ScrollView>
-      </SafeAreaView>
-    );
-  }
-
-  // ETAPA 2: Lista de compras do mês selecionado (nome + último valor pago).
-  // Os detalhes do produto só abrem em outra tela após a seleção de um item.
-  return (
-    <SafeAreaView style={styles.container} edges={['left', 'right']}>
-      <View style={styles.topoContainer}>
-        {barraSincronizacao}
-
-        <View style={styles.barraNavegacaoMes}>
-          <Pressable
-            onPress={voltarParaMeses}
-            accessibilityRole="button"
-            accessibilityLabel="Voltar para a seleção dos meses do ano"
-            style={({ pressed }) => [styles.botaoVoltarMeses, pressed && styles.itemPressionado]}
-          >
-            <Ionicons name="arrow-back" size={17} color={cores.primaria} />
-            <Text style={styles.textoBotaoVoltar}>Meses</Text>
-          </Pressable>
-
-          <View style={styles.centroNavegacaoMes}>
-            <Text style={styles.tituloMesAberto} numberOfLines={1}>
-              {resumoMesAberto?.nomeCompleto} / {anoSelecionado}
+      {/* Cabeçalho da área de notificações comparativas mensais com botão de limpar */}
+      <View style={styles.blocoCabecalhoNotificacoes}>
+        <View style={styles.linhaTituloNotificacoes}>
+          <View style={styles.tituloComBadge}>
+            <Ionicons name="notifications-outline" size={18} color={cores.primaria} />
+            <Text style={styles.tituloSecaoNotificacoes}>
+              Alterações de valores
             </Text>
-            {resumoMesAberto ? (
-              <Text style={styles.periodoMesAberto} numberOfLines={1}>
-                {resumoMesAberto.dataInicioBR} a {resumoMesAberto.dataFimBR}
-              </Text>
+            {notificacoesComparacao.length > 0 ? (
+              <View style={styles.badgeContador}>
+                <Text style={styles.textoBadgeContador}>
+                  {notificacoesComparacao.length}
+                </Text>
+              </View>
             ) : null}
           </View>
 
-          <View style={styles.setasMes}>
+          {notificacoesComparacao.length > 0 ? (
             <Pressable
-              onPress={() => navegarMes(-1)}
+              onPress={limparNotificacoesComparacao}
               accessibilityRole="button"
-              accessibilityLabel="Mês anterior"
-              style={({ pressed }) => [styles.botaoSetaMes, pressed && styles.itemPressionado]}
+              accessibilityLabel="Limpar todas as notificações comparativas de valores"
+              style={({ pressed }) => [
+                styles.botaoLimparNotificacoes,
+                pressed && styles.barraPressionada,
+              ]}
             >
-              <Ionicons name="chevron-back" size={17} color={cores.primaria} />
+              <Ionicons name="trash-outline" size={14} color={cores.erro} />
+              <Text style={styles.textoBotaoLimpar}>Limpar</Text>
             </Pressable>
-            <Pressable
-              onPress={() => navegarMes(1)}
-              accessibilityRole="button"
-              accessibilityLabel="Próximo mês"
-              style={({ pressed }) => [styles.botaoSetaMes, pressed && styles.itemPressionado]}
-            >
-              <Ionicons name="chevron-forward" size={17} color={cores.primaria} />
-            </Pressable>
-          </View>
+          ) : null}
         </View>
 
-        <ResumoOrcamento
-          compras={compras}
-          totalProdutosEmAlta={totalProdutosEmAlta}
-          mesReferenciaISO={mesReferenciaISO}
-          anoReferencia={anoSelecionado}
-        />
-      </View>
+        <Text style={styles.subtituloSecaoNotificacoes}>
+          Notificações comparativas a cada mês (altas e quedas de preços)
+        </Text>
 
-      {produtosDoMes.length === 0 ? (
-        <ScrollView
-          contentContainerStyle={styles.listaVazia}
-          refreshControl={
-            <RefreshControl refreshing={sincronizando} onRefresh={sincronizarComNuvem} />
-          }
-        >
-          <EstadoVazio
-            icone="cart-outline"
-            titulo={`Sem compras em ${resumoMesAberto?.nomeCompleto || mesAberto}/${anoSelecionado}`}
-            mensagem={`Nenhum item cadastrado entre ${resumoMesAberto?.dataInicioBR || ''} e ${resumoMesAberto?.dataFimBR || ''}.`}
-            textoBotao="Registrar compra"
-            aoPressionarBotao={() => navigation.navigate('Registrar')}
-          />
-        </ScrollView>
-      ) : (
-        <>
-          <View style={styles.barraBuscaContainer}>
-            <View style={styles.caixaBusca}>
-              <Ionicons name="search-outline" size={17} color={cores.textoSecundario} />
-              <TextInput
-                value={busca}
-                onChangeText={setBusca}
-                placeholder={`Buscar item em ${resumoMesAberto?.nomeCurto}/${anoSelecionado}...`}
-                placeholderTextColor={cores.inativo}
-                returnKeyType="search"
-                accessibilityLabel="Buscar item na lista de compras do mês"
-                style={styles.inputBusca}
-              />
-              {busca.length > 0 ? (
-                <Pressable
-                  onPress={() => setBusca('')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Limpar busca"
-                  style={styles.botaoLimparBusca}
-                >
-                  <Ionicons name="close-circle" size={18} color={cores.inativo} />
-                </Pressable>
-              ) : null}
-            </View>
-          </View>
-
-          <View style={styles.listaContainer}>
-            <View style={styles.cabecalhoLista}>
-              <Text style={styles.tituloColuna}>
-                Produto ({produtosFiltrados.length})
+        {notificacoesComparacao.length > 0 ? (
+          <View style={styles.linhaFiltros}>
+            <Pressable
+              onPress={() => setFiltroTipo('todas')}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filtroTipo === 'todas' }}
+              style={[styles.chipFiltro, filtroTipo === 'todas' && styles.chipFiltroAtivo]}
+            >
+              <Text
+                style={[
+                  styles.textoChipFiltro,
+                  filtroTipo === 'todas' && styles.textoChipFiltroAtivo,
+                ]}
+              >
+                Todas ({notificacoesComparacao.length})
               </Text>
-              <Text style={styles.subtituloColuna}>Valor pago</Text>
-            </View>
+            </Pressable>
 
-            <FlatList
-              data={produtosFiltrados}
-              keyExtractor={(item) => item.chave}
-              refreshing={sincronizando}
-              onRefresh={sincronizarComNuvem}
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator
-              ListEmptyComponent={
-                <View style={styles.buscaVazia}>
-                  <Text style={styles.textoBuscaVazia}>Nenhum item encontrado.</Text>
-                  <Pressable onPress={() => setBusca('')} style={styles.linkLimpar}>
-                    <Text style={styles.textoLinkLimpar}>Limpar filtro</Text>
-                  </Pressable>
-                </View>
-              }
-              renderItem={({ item }) => {
-                const ultimaCompra = item.compras[0] || item.melhorCompra;
-                const ultimoValorPago = ultimaCompra?.preco ?? 0;
+            <Pressable
+              onPress={() => setFiltroTipo('alta')}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filtroTipo === 'alta' }}
+              style={[
+                styles.chipFiltro,
+                filtroTipo === 'alta' && styles.chipFiltroAltaAtivo,
+              ]}
+            >
+              <Ionicons
+                name="trending-up"
+                size={13}
+                color={filtroTipo === 'alta' ? cores.textoClaro : cores.erro}
+              />
+              <Text
+                style={[
+                  styles.textoChipFiltro,
+                  filtroTipo === 'alta' && styles.textoChipFiltroAtivo,
+                ]}
+              >
+                Altas ({totalAltas})
+              </Text>
+            </Pressable>
 
-                return (
-                  <Pressable
-                    onPress={() => abrirDetalheProduto(item.chave)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Abrir detalhes de ${item.nome}, valor pago ${formatarReais(ultimoValorPago)}`}
-                    style={({ pressed }) => [
-                      styles.itemListaCompra,
-                      pressed && styles.itemListaPressionado,
+            <Pressable
+              onPress={() => setFiltroTipo('queda')}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filtroTipo === 'queda' }}
+              style={[
+                styles.chipFiltro,
+                filtroTipo === 'queda' && styles.chipFiltroQuedaAtivo,
+              ]}
+            >
+              <Ionicons
+                name="trending-down"
+                size={13}
+                color={filtroTipo === 'queda' ? cores.textoClaro : cores.sucesso}
+              />
+              <Text
+                style={[
+                  styles.textoChipFiltro,
+                  filtroTipo === 'queda' && styles.textoChipFiltroAtivo,
+                ]}
+              >
+                Quedas ({totalQuedas})
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+
+  const existemNotificacoesLimpas =
+    notificacoesComparacao.length === 0 && totalNotificacoesComparacaoGeradas > 0;
+
+  return (
+    <SafeAreaView style={styles.container} edges={['left', 'right']}>
+      <FlatList
+        data={notificacoesFiltradas}
+        keyExtractor={(item) => item.id}
+        refreshing={sincronizando}
+        onRefresh={sincronizarComNuvem}
+        ListHeaderComponent={cabecalhoLista}
+        contentContainerStyle={styles.conteudoLista}
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item }) => {
+          const ehAlta = item.direcao === 'alta';
+          const ehMensal = item.categoria === 'mensal';
+
+          return (
+            <Pressable
+              onPress={() => abrirNotificacao(item)}
+              accessibilityRole="button"
+              accessibilityLabel={`${item.titulo}. ${item.descricao}`}
+              style={({ pressed }) => [
+                styles.cartaoNotificacao,
+                ehAlta ? styles.cartaoAlta : styles.cartaoQueda,
+                pressed && styles.barraPressionada,
+              ]}
+            >
+              <View style={styles.topoNotificacao}>
+                <View style={styles.linhaBadgesNotificacao}>
+                  <View style={styles.seloMes}>
+                    <Ionicons
+                      name={ehMensal ? 'calendar-outline' : 'pricetag-outline'}
+                      size={11}
+                      color={cores.primariaEscura}
+                    />
+                    <Text style={styles.textoSeloMes}>
+                      {ehMensal ? `Resumo · ${item.rotuloMes}` : item.rotuloMes}
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.seloVariacao,
+                      ehAlta ? styles.seloVariacaoAlta : styles.seloVariacaoQueda,
                     ]}
                   >
-                    <Text style={styles.nomeItem} numberOfLines={2}>
-                      {item.nome}
+                    <Ionicons
+                      name={ehAlta ? 'trending-up' : 'trending-down'}
+                      size={12}
+                      color={ehAlta ? cores.erro : cores.sucesso}
+                    />
+                    <Text
+                      style={[
+                        styles.textoSeloVariacao,
+                        ehAlta ? styles.textoAlta : styles.textoQueda,
+                      ]}
+                    >
+                      {ehAlta ? `+${Math.abs(item.percentual)}%` : `-${Math.abs(item.percentual)}%`}
                     </Text>
+                  </View>
+                </View>
 
-                    <Text style={styles.valorUltimoPago}>
-                      {formatarReais(ultimoValorPago)}
-                    </Text>
-                  </Pressable>
-                );
-              }}
-            />
-          </View>
-        </>
-      )}
+                <Pressable
+                  onPress={() => dispensarNotificacaoComparacao(item.id)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Dispensar notificação ${item.titulo}`}
+                  style={({ pressed }) => [
+                    styles.botaoDispensarItem,
+                    pressed && styles.barraPressionada,
+                  ]}
+                >
+                  <Ionicons name="close" size={16} color={cores.textoSecundario} />
+                </Pressable>
+              </View>
+
+              <Text style={styles.tituloNotificacao}>{item.titulo}</Text>
+              <Text style={styles.descricaoNotificacao}>{item.descricao}</Text>
+
+              <View style={styles.rodapeComparativo}>
+                <Text style={styles.comparativoValores}>
+                  {item.valorAnteriorTexto} →{' '}
+                  <Text style={ehAlta ? styles.textoAlta : styles.textoQueda}>
+                    {item.valorAtualTexto}
+                  </Text>
+                </Text>
+
+                <View style={styles.linkDetalhe}>
+                  <Text style={styles.textoLinkDetalhe}>
+                    {ehMensal ? 'Ver lista' : 'Ver produto'}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={14} color={cores.primaria} />
+                </View>
+              </View>
+            </Pressable>
+          );
+        }}
+        ListEmptyComponent={
+          filtroTipo !== 'todas' && notificacoesComparacao.length > 0 ? (
+            <View style={styles.caixaVazioCompacta}>
+              <EstadoVazio
+                icone="filter-outline"
+                titulo={
+                  filtroTipo === 'alta'
+                    ? 'Nenhuma alta de preço notificada'
+                    : 'Nenhuma queda de preço notificada'
+                }
+                mensagem="Limpe o filtro para visualizar todas as notificações comparativas."
+                textoBotao="Mostrar todas"
+                aoPressionarBotao={() => setFiltroTipo('todas')}
+              />
+            </View>
+          ) : existemNotificacoesLimpas ? (
+            <View style={styles.caixaVazioCompacta}>
+              <EstadoVazio
+                icone="checkmark-done-circle-outline"
+                titulo="Notificações comparativas limpas"
+                mensagem="Novas alterações de preços entre compras ou meses aparecerão aqui automaticamente."
+                textoBotao="Mostrar notificações anteriores"
+                aoPressionarBotao={restaurarNotificacoesComparacao}
+              />
+            </View>
+          ) : (
+            <View style={styles.caixaVazioCompacta}>
+              <EstadoVazio
+                icone="notifications-off-outline"
+                titulo="Nenhuma alteração de valor ainda"
+                mensagem="Registre novas compras de produtos ou em meses diferentes para receber notificações comparativas de altas e quedas de preços."
+                textoBotao="Registrar compra"
+                aoPressionarBotao={() => navigation.navigate('Registrar')}
+              />
+            </View>
+          )
+        }
+      />
     </SafeAreaView>
   );
 }
@@ -424,19 +444,13 @@ const styles = StyleSheet.create({
     fontSize: tipografia.corpo,
     color: cores.textoSecundario,
   },
-  conteudoVisaoMeses: {
+  conteudoLista: {
     paddingHorizontal: espacamentos.md,
     paddingTop: espacamentos.sm,
     paddingBottom: espacamentos.xl,
   },
-  topoContainer: {
-    paddingHorizontal: espacamentos.md,
-    paddingTop: espacamentos.sm,
-  },
-  listaVazia: {
-    flexGrow: 1,
-    paddingHorizontal: espacamentos.md,
-    paddingBottom: espacamentos.xl,
+  cabecalhoContainer: {
+    marginBottom: espacamentos.xs,
   },
   pilulaNuvem: {
     minHeight: 34,
@@ -479,166 +493,261 @@ const styles = StyleSheet.create({
     fontSize: tipografia.pequeno,
     fontWeight: '600',
   },
-  barraNavegacaoMes: {
+  botaoCameraRapida: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: espacamentos.xs,
+    gap: espacamentos.md,
     backgroundColor: cores.superficie,
     borderRadius: bordas.grande,
     borderWidth: 1,
-    borderColor: cores.bordaSuave,
-    paddingHorizontal: espacamentos.sm,
-    paddingVertical: espacamentos.xs,
+    borderColor: cores.primaria,
+    paddingHorizontal: espacamentos.md,
+    paddingVertical: espacamentos.sm,
     marginBottom: espacamentos.sm,
+    minHeight: 56,
     ...sombras.cartao,
   },
-  botaoVoltarMeses: {
-    minHeight: 36,
-    flexDirection: 'row',
+  iconeCameraRapida: {
+    width: 38,
+    height: 38,
+    borderRadius: bordas.media,
+    backgroundColor: cores.primaria,
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: cores.primariaClara,
-    paddingHorizontal: espacamentos.sm,
-    borderRadius: bordas.pilula,
+    justifyContent: 'center',
   },
-  textoBotaoVoltar: {
-    fontSize: tipografia.micro,
-    fontWeight: '700',
-    color: cores.primaria,
-  },
-  centroNavegacaoMes: {
+  blocoTextoCameraRapida: {
     flex: 1,
-    alignItems: 'center',
   },
-  tituloMesAberto: {
+  tituloCameraRapida: {
     fontSize: tipografia.pequeno,
     fontWeight: '800',
     color: cores.texto,
   },
-  periodoMesAberto: {
+  subtituloCameraRapida: {
     fontSize: 11,
     color: cores.textoSecundario,
-    fontWeight: '500',
+    marginTop: 1,
   },
-  setasMes: {
+  blocoCabecalhoNotificacoes: {
+    backgroundColor: cores.superficie,
+    borderRadius: bordas.grande,
+    borderWidth: 1,
+    borderColor: cores.bordaSuave,
+    padding: espacamentos.md,
+    marginBottom: espacamentos.sm,
+    gap: espacamentos.xs,
+    ...sombras.cartao,
+  },
+  linhaTituloNotificacoes: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    justifyContent: 'space-between',
+    gap: espacamentos.sm,
   },
-  botaoSetaMes: {
-    minWidth: 34,
+  tituloComBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  tituloSecaoNotificacoes: {
+    fontSize: tipografia.corpo,
+    fontWeight: '800',
+    color: cores.texto,
+  },
+  badgeContador: {
+    minWidth: 22,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: bordas.pilula,
+    backgroundColor: cores.primaria,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoBadgeContador: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: cores.textoClaro,
+  },
+  subtituloSecaoNotificacoes: {
+    fontSize: tipografia.micro,
+    color: cores.textoSecundario,
+  },
+  botaoLimparNotificacoes: {
     minHeight: 34,
+    paddingHorizontal: espacamentos.sm,
+    borderRadius: bordas.pilula,
+    backgroundColor: cores.erroClaro,
+    borderWidth: 1,
+    borderColor: '#F5C2C2',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  textoBotaoLimpar: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.erro,
+  },
+  linhaFiltros: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: espacamentos.xs,
+    marginTop: espacamentos.xs,
+  },
+  chipFiltro: {
+    minHeight: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: espacamentos.sm,
+    paddingVertical: 5,
+    borderRadius: bordas.pilula,
+    backgroundColor: cores.fundo,
+    borderWidth: 1,
+    borderColor: cores.borda,
+  },
+  chipFiltroAtivo: {
+    backgroundColor: cores.primaria,
+    borderColor: cores.primaria,
+  },
+  chipFiltroAltaAtivo: {
+    backgroundColor: cores.erro,
+    borderColor: cores.erro,
+  },
+  chipFiltroQuedaAtivo: {
+    backgroundColor: cores.sucesso,
+    borderColor: cores.sucesso,
+  },
+  textoChipFiltro: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.textoSecundario,
+  },
+  textoChipFiltroAtivo: {
+    color: cores.textoClaro,
+  },
+  cartaoNotificacao: {
+    backgroundColor: cores.superficie,
+    borderRadius: bordas.grande,
+    borderWidth: 1,
+    borderLeftWidth: 4,
+    borderColor: cores.bordaSuave,
+    padding: espacamentos.md,
+    marginBottom: espacamentos.sm,
+    gap: 6,
+    ...sombras.cartao,
+  },
+  cartaoAlta: {
+    borderLeftColor: cores.erro,
+  },
+  cartaoQueda: {
+    borderLeftColor: cores.sucesso,
+  },
+  topoNotificacao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: espacamentos.xs,
+  },
+  linhaBadgesNotificacao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    flex: 1,
+  },
+  seloMes: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: cores.primariaClara,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: bordas.pilula,
+  },
+  textoSeloMes: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: cores.primariaEscura,
+  },
+  seloVariacao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: bordas.pilula,
+  },
+  seloVariacaoAlta: {
+    backgroundColor: cores.erroClaro,
+  },
+  seloVariacaoQueda: {
+    backgroundColor: cores.sucessoClaro,
+  },
+  textoSeloVariacao: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  textoAlta: {
+    color: cores.erro,
+    fontWeight: '800',
+  },
+  textoQueda: {
+    color: cores.sucesso,
+    fontWeight: '800',
+  },
+  botaoDispensarItem: {
+    minWidth: 28,
+    minHeight: 28,
     borderRadius: bordas.pilula,
     backgroundColor: cores.fundo,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  barraBuscaContainer: {
-    paddingHorizontal: espacamentos.md,
-    marginBottom: espacamentos.sm,
-  },
-  caixaBusca: {
-    minHeight: 40,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: espacamentos.xs,
-    backgroundColor: cores.superficie,
-    borderRadius: bordas.pilula,
-    borderWidth: 1,
-    borderColor: cores.bordaSuave,
-    paddingHorizontal: espacamentos.md,
-    ...sombras.cartao,
-  },
-  inputBusca: {
-    flex: 1,
-    fontSize: tipografia.pequeno,
+  tituloNotificacao: {
+    fontSize: tipografia.corpo,
+    fontWeight: '800',
     color: cores.texto,
-    paddingVertical: 6,
   },
-  botaoLimparBusca: {
-    padding: 4,
-  },
-  listaContainer: {
-    flex: 1,
-    marginHorizontal: espacamentos.md,
-    marginBottom: espacamentos.md,
-    backgroundColor: cores.superficie,
-    borderRadius: bordas.grande,
-    borderWidth: 1,
-    borderColor: cores.bordaSuave,
-    overflow: 'hidden',
-    ...sombras.cartao,
-  },
-  cabecalhoLista: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: espacamentos.md,
-    paddingVertical: espacamentos.sm,
-    backgroundColor: cores.fundo,
-    borderBottomWidth: 1,
-    borderBottomColor: cores.bordaSuave,
-  },
-  tituloColuna: {
-    fontSize: 11,
-    fontWeight: '700',
+  descricaoNotificacao: {
+    fontSize: tipografia.pequeno,
     color: cores.textoSecundario,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
+    lineHeight: 19,
   },
-  subtituloColuna: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: cores.primaria,
-    textTransform: 'uppercase',
-    letterSpacing: 0.3,
-  },
-  itemListaCompra: {
-    minHeight: TAMANHO_MINIMO_TOQUE,
+  rodapeComparativo: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: espacamentos.sm,
-    paddingHorizontal: espacamentos.md,
-    paddingVertical: espacamentos.md,
-    borderBottomWidth: 1,
-    borderBottomColor: cores.bordaSuave,
+    marginTop: 2,
+    paddingTop: espacamentos.xs,
+    borderTopWidth: 1,
+    borderTopColor: cores.bordaSuave,
   },
-  itemListaPressionado: {
-    backgroundColor: cores.primariaClara,
-  },
-  itemPressionado: {
-    opacity: 0.8,
-  },
-  nomeItem: {
-    flex: 1,
-    fontSize: tipografia.corpo,
-    fontWeight: '600',
+  comparativoValores: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
     color: cores.texto,
+    flex: 1,
   },
-  valorUltimoPago: {
-    fontSize: tipografia.corpo,
-    fontWeight: '800',
-    color: cores.primaria,
-  },
-  buscaVazia: {
-    padding: espacamentos.lg,
+  linkDetalhe: {
+    minHeight: 28,
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: espacamentos.xs,
+    gap: 2,
   },
-  textoBuscaVazia: {
-    fontSize: tipografia.pequeno,
-    color: cores.textoSecundario,
-    textAlign: 'center',
-  },
-  linkLimpar: {
-    paddingVertical: 4,
-    paddingHorizontal: espacamentos.sm,
-  },
-  textoLinkLimpar: {
-    fontSize: tipografia.pequeno,
+  textoLinkDetalhe: {
+    fontSize: tipografia.micro,
     fontWeight: '700',
     color: cores.primaria,
+  },
+  caixaVazioCompacta: {
+    backgroundColor: cores.superficie,
+    borderRadius: bordas.grande,
+    borderWidth: 1,
+    borderColor: cores.bordaSuave,
+    padding: espacamentos.md,
+    ...sombras.cartao,
   },
 });

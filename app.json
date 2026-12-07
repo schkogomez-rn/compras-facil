@@ -9,7 +9,7 @@
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "O Compras Fácil usa a câmera para ler códigos de barras de produtos."
+        "NSCameraUsageDescription": "O Compras Fácil usa a câmera para reconhecer produtos em destaque e ler códigos de barras."
       }
     },
     "android": {
@@ -31,7 +31,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Permitir que o Compras Fácil acesse a câmera para ler códigos de barras."
+          "cameraPermission": "Permitir que o Compras Fácil acesse a câmera para reconhecer produtos em destaque e ler códigos de barras."
         }
       ]
     ]

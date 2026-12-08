@@ -137,7 +137,7 @@ export function HistoricoScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right']}>
       <View style={styles.cabecalhoFiltros}>
-        {/* Seletor de ano + acesso rápido a Cadastrados */}
+        {/* Seletor de ano */}
         <View style={styles.linhaTopoPeriodo}>
           <View style={styles.seletorAno}>
             <Pressable
@@ -161,23 +161,12 @@ export function HistoricoScreen({ navigation }) {
             </Pressable>
           </View>
 
-          <Pressable
-            onPress={() => setModalCadastradosAberto(true)}
-            accessibilityRole="button"
-            accessibilityLabel={`Abrir lista de ${produtosCadastrados.length} produtos cadastrados`}
-            style={({ pressed }) => [
-              styles.botaoCadastrados,
-              pressed && styles.botaoPressionado,
-            ]}
-          >
-            <Ionicons name="list-outline" size={16} color={cores.primariaEscura} />
-            <Text style={styles.textoBotaoCadastrados}>
-              Cadastrados ({produtosCadastrados.length})
-            </Text>
-          </Pressable>
+          <Text style={{ fontSize: tipografia.micro, fontWeight: '700', color: cores.textoSecundario }}>
+            Selecione o mês
+          </Text>
         </View>
 
-        {/* Seletor horizontal de cada mês com quantidade de itens comprados */}
+        {/* Seletor horizontal de cada mês */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -187,7 +176,7 @@ export function HistoricoScreen({ navigation }) {
             onPress={() => setMesSelecionado('todos')}
             accessibilityRole="button"
             accessibilityState={{ selected: mesSelecionado === 'todos' }}
-            accessibilityLabel={`Selecionar todos os meses de ${anoSelecionado}, ${totalItensNoAno} itens`}
+            accessibilityLabel={`Selecionar todos os meses de ${anoSelecionado}`}
             style={({ pressed }) => [
               styles.chipMes,
               mesSelecionado === 'todos' && styles.chipMesAtivo,
@@ -202,21 +191,6 @@ export function HistoricoScreen({ navigation }) {
             >
               Todos
             </Text>
-            <View
-              style={[
-                styles.badgeQtdMes,
-                mesSelecionado === 'todos' && styles.badgeQtdMesAtivo,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.textoBadgeQtdMes,
-                  mesSelecionado === 'todos' && styles.textoBadgeQtdMesAtivo,
-                ]}
-              >
-                {totalItensNoAno}
-              </Text>
-            </View>
           </Pressable>
 
           {resumoMeses.map((mes) => {
@@ -229,7 +203,7 @@ export function HistoricoScreen({ navigation }) {
                 onPress={() => setMesSelecionado(mes.mesNumero)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: ativo }}
-                accessibilityLabel={`Selecionar ${mes.nomeCompleto} de ${mes.ano}, ${mes.quantidadeCompras} itens comprados`}
+                accessibilityLabel={`Selecionar ${mes.nomeCompleto} de ${mes.ano}`}
                 style={({ pressed }) => [
                   styles.chipMes,
                   temItens && !ativo && styles.chipMesComItens,
@@ -246,23 +220,6 @@ export function HistoricoScreen({ navigation }) {
                 >
                   {mes.nomeCurto}
                 </Text>
-                <View
-                  style={[
-                    styles.badgeQtdMes,
-                    temItens && !ativo && styles.badgeQtdMesComItens,
-                    ativo && styles.badgeQtdMesAtivo,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.textoBadgeQtdMes,
-                      temItens && !ativo && styles.textoBadgeQtdMesComItens,
-                      ativo && styles.textoBadgeQtdMesAtivo,
-                    ]}
-                  >
-                    {mes.quantidadeCompras}
-                  </Text>
-                </View>
               </Pressable>
             );
           })}

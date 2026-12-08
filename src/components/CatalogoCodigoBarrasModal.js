@@ -8,11 +8,28 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useCompras } from '../context/ComprasContext';
 import { bordas, cores, espacamentos, TAMANHO_MINIMO_TOQUE, tipografia } from '../theme';
-import { formatarDataBR, formatarReais } from '../utils/preco';
+import {
+  converterNumeroDecimal,
+  formatarDataBR,
+  formatarReais,
+  UNIDADES_DISPONIVEIS,
+} from '../utils/preco';
 import { CampoTexto } from './CampoTexto';
 import { EstadoVazio } from './EstadoVazio';
 
@@ -23,8 +40,91 @@ export function CatalogoCodigoBarrasModal({
   aoVerHistorico,
   aoFechar,
 }) {
+  const { compras, atualizarCompra } = useCompras();
   const [busca, setBusca] = useState('');
   const [filtroTipo, setFiltroTipo] = useState('todos'); // 'todos' | 'ean'
+  const [modalEdicaoVisivel, setModalEdicaoVisivel] = useState(false);
+  const [salvandoEdicao, setSalvandoEdicao] = useState(false);
+  const [compraAlvo, setCompraAlvo] = useState(null);
+  const [editNome, setEditNome] = useState('');
+  const [editMarca, setEditMarca] = useState('');
+  const [editMercado, setEditMercado] = useState('');
+  const [editPreco, setEditPreco] = useState('');
+  const [editConteudo, setEditConteudo] = useState('');
+  const [editUnidade, setEditUnidade] = useState('un');
+  const [editCodigoBarras, setEditCodigoBarras] = useState('');
+  const [editData, setEditData] = useState('');
+
+  function abrirEdicaoItem(itemCatalogo) {
+    const compraRelacionada =
+      compras.find(
+        (c) =>
+          (itemCatalogo.codigoBarras && c.codigoBarras === itemCatalogo.codigoBarras) ||
+          (c.nome === itemCatalogo.nome && (c.marca || '') === (itemCatalogo.marca || ''))
+      ) || null;
+
+    if (!compraRelacionada) {
+      Alert.alert(
+        'Registro não encontrado',
+        'Não foi possível localizar a compra correspondente para edição.'
+      );
+      return;
+    }
+
+    setCompraAlvo(compraRelacionada);
+    setEditNome(compraRelacionada.nome || '');
+    setEditMarca(compraRelacionada.marca || '');
+    setEditMercado(compraRelacionada.mercado || '');
+    setEditPreco(String(compraRelacionada.preco ?? '').replace('.', ','));
+    setEditConteudo(String(compraRelacionada.conteudo ?? '').replace('.', ','));
+    setEditUnidade(compraRelacionada.unidade || 'un');
+    setEditCodigoBarras(compraRelacionada.codigoBarras || '');
+    setEditData(compraRelacionada.data || '');
+    setModalEdicaoVisivel(true);
+  }
+
+  async function salvarEdicao() {
+    if (!compraAlvo) {
+      return;
+    }
+    const precoNum = converterNumeroDecimal(editPreco);
+    const conteudoNum = converterNumeroDecimal(editConteudo);
+
+    if (!editNome.trim() || !editMercado.trim()) {
+      Alert.alert('Campos obrigatórios', 'Informe o nome do produto e o supermercado.');
+      return;
+    }
+    if (!Number.isFinite(precoNum) || precoNum <= 0) {
+      Alert.alert('Preço inválido', 'Informe um valor pago maior que zero.');
+      return;
+    }
+    if (!Number.isFinite(conteudoNum) || conteudoNum <= 0) {
+      Alert.alert('Quantidade inválida', 'Informe uma quantidade maior que zero.');
+      return;
+    }
+
+    setSalvandoEdicao(true);
+    try {
+      await atualizarCompra({
+        ...compraAlvo,
+        nome: editNome.trim(),
+        marca: editMarca.trim(),
+        mercado: editMercado.trim(),
+        preco: precoNum,
+        conteudo: conteudoNum,
+        unidade: editUnidade,
+        codigoBarras: editCodigoBarras.replace(/\D/g, ''),
+        data: /^\d{4}-\d{2}-\d{2}$/.test(editData.trim())
+          ? editData.trim()
+          : compraAlvo.data,
+      });
+      setModalEdicaoVisivel(false);
+    } catch (erro) {
+      Alert.alert('Erro ao salvar', erro?.message || 'Não foi possível atualizar o produto.');
+    } finally {
+      setSalvandoEdicao(false);
+    }
+  }
 
   const totalComEan = useMemo(
     () => produtos.filter((item) => Boolean(item.codigoBarras && item.codigoBarras.length >= 8)).length,
@@ -240,9 +340,22 @@ export function CatalogoCodigoBarrasModal({
                       ]}
                     >
                       <Ionicons name="add-circle-outline" size={16} color={cores.textoClaro} />
-                      <Text style={styles.textoAcaoPrincipal}>Atualizar preço</Text>
+                      <Text style={styles.textoAcaoPrincipal}>Atualizar</Text>
                     </Pressable>
                   ) : null}
+
+                  <Pressable
+                    onPress={() => abrirEdicaoItem(item)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Editar todos os campos de ${item.nome}`}
+                    style={({ pressed }) => [
+                      styles.botaoAcaoSecundaria,
+                      pressed && styles.pressionado,
+                    ]}
+                  >
+                    <Ionicons name="create-outline" size={16} color={cores.primariaEscura} />
+                    <Text style={styles.textoAcaoSecundaria}>Editar</Text>
+                  </Pressable>
 
                   {aoVerHistorico && item.chave ? (
                     <Pressable
@@ -283,6 +396,121 @@ export function CatalogoCodigoBarrasModal({
           }
         />
       </SafeAreaView>
+
+      <Modal
+        visible={modalEdicaoVisivel}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setModalEdicaoVisivel(false)}
+      >
+        <SafeAreaView style={styles.container}>
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
+            <View style={styles.cabecalho}>
+              <Text style={styles.titulo}>Editar produto cadastrado</Text>
+              <Pressable
+                onPress={() => setModalEdicaoVisivel(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Fechar edição"
+                style={styles.botaoFechar}
+              >
+                <Ionicons name="close" size={24} color={cores.texto} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              contentContainerStyle={styles.conteudoLista}
+              keyboardShouldPersistTaps="handled"
+            >
+              <CampoTexto
+                rotulo="Nome do produto *"
+                valor={editNome}
+                aoMudarTexto={setEditNome}
+                placeholder="Ex.: Café torrado"
+              />
+              <CampoTexto
+                rotulo="Marca"
+                valor={editMarca}
+                aoMudarTexto={setEditMarca}
+                placeholder="Ex.: Pilão"
+              />
+              <CampoTexto
+                rotulo="Supermercado *"
+                valor={editMercado}
+                aoMudarTexto={setEditMercado}
+                placeholder="Nome do mercado"
+              />
+              <CampoTexto
+                rotulo="Valor pago (R$) *"
+                valor={editPreco}
+                aoMudarTexto={setEditPreco}
+                keyboardType="decimal-pad"
+                placeholder="0,00"
+              />
+              <CampoTexto
+                rotulo="Quantidade / Conteúdo *"
+                valor={editConteudo}
+                aoMudarTexto={setEditConteudo}
+                keyboardType="decimal-pad"
+                placeholder="Ex.: 500"
+              />
+
+              <Text style={styles.rotuloUnidade}>Unidade</Text>
+              <View style={styles.gradeUnidades}>
+                {UNIDADES_DISPONIVEIS.map((u) => {
+                  const ativa = u.codigo === editUnidade;
+                  return (
+                    <Pressable
+                      key={u.codigo}
+                      onPress={() => setEditUnidade(u.codigo)}
+                      style={[styles.chipUnidade, ativa && styles.chipUnidadeAtiva]}
+                    >
+                      <Text
+                        style={[
+                          styles.textoChipUnidade,
+                          ativa && styles.textoChipUnidadeAtiva,
+                        ]}
+                      >
+                        {u.rotulo}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <CampoTexto
+                rotulo="Código de barras (EAN)"
+                valor={editCodigoBarras}
+                aoMudarTexto={setEditCodigoBarras}
+                keyboardType="number-pad"
+                placeholder="Opcional"
+              />
+              <CampoTexto
+                rotulo="Data (AAAA-MM-DD)"
+                valor={editData}
+                aoMudarTexto={setEditData}
+                placeholder="2026-12-03"
+              />
+
+              <Pressable
+                onPress={salvarEdicao}
+                disabled={salvandoEdicao}
+                style={({ pressed }) => [
+                  styles.botaoSalvarEdicao,
+                  pressed && styles.pressionado,
+                ]}
+              >
+                <Ionicons name="checkmark-circle-outline" size={20} color={cores.textoClaro} />
+                <Text style={styles.textoBotaoSalvarEdicao}>
+                  {salvandoEdicao ? 'Salvando...' : 'Salvar alterações'}
+                </Text>
+              </Pressable>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </Modal>
     </Modal>
   );
 }
@@ -485,5 +713,54 @@ const styles = StyleSheet.create({
   },
   pressionado: {
     opacity: 0.8,
+  },
+  rotuloUnidade: {
+    fontSize: tipografia.pequeno,
+    fontWeight: '700',
+    color: cores.texto,
+    marginBottom: espacamentos.xs,
+  },
+  gradeUnidades: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: espacamentos.xs,
+    marginBottom: espacamentos.md,
+  },
+  chipUnidade: {
+    minHeight: 36,
+    paddingHorizontal: espacamentos.md,
+    borderRadius: bordas.pilula,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    backgroundColor: cores.superficie,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  chipUnidadeAtiva: {
+    backgroundColor: cores.primaria,
+    borderColor: cores.primaria,
+  },
+  textoChipUnidade: {
+    fontSize: tipografia.pequeno,
+    fontWeight: '600',
+    color: cores.texto,
+  },
+  textoChipUnidadeAtiva: {
+    color: cores.textoClaro,
+  },
+  botaoSalvarEdicao: {
+    marginTop: espacamentos.sm,
+    minHeight: TAMANHO_MINIMO_TOQUE,
+    borderRadius: bordas.media,
+    backgroundColor: cores.primaria,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: espacamentos.sm,
+  },
+  textoBotaoSalvarEdicao: {
+    color: cores.textoClaro,
+    fontSize: tipografia.corpo,
+    fontWeight: '700',
   },
 });

@@ -166,9 +166,9 @@ export function CompararScreen({ navigation }) {
           <Ionicons name="scan-outline" size={22} color={cores.verdeNoite} />
         </View>
         <View style={styles.blocoTextoCameraRapida}>
-          <Text style={styles.tituloCameraRapida}>Reconhecer produto pela câmera</Text>
+          <Text style={styles.tituloCameraRapida}>Escanear produto</Text>
           <Text style={styles.subtituloCameraRapida}>
-            Destaque a embalagem ou leia o código e pague menos
+            Aponte a câmera para o código ou embalagem
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={18} color={cores.amareloOferta} />
@@ -304,32 +304,27 @@ export function CompararScreen({ navigation }) {
         showsVerticalScrollIndicator={false}
         renderItem={({ item }) => {
           const ehAlta = item.direcao === 'alta';
-          const ehMensal = item.categoria === 'mensal';
 
           return (
             <Pressable
               onPress={() => abrirNotificacao(item)}
               accessibilityRole="button"
-              accessibilityLabel={`${item.titulo}. ${item.descricao}`}
+              accessibilityLabel={`${item.titulo}, preço ${ehAlta ? 'acima' : 'abaixo'} do anterior. Toque para ver detalhes.`}
               style={({ pressed }) => [
                 styles.cartaoNotificacao,
                 ehAlta ? styles.cartaoAlta : styles.cartaoQueda,
                 pressed && styles.barraPressionada,
               ]}
             >
-              <View style={styles.topoNotificacao}>
-                <View style={styles.linhaBadgesNotificacao}>
-                  <View style={styles.seloMes}>
-                    <Ionicons
-                      name={ehMensal ? 'calendar-outline' : 'pricetag-outline'}
-                      size={11}
-                      color={cores.primariaEscura}
-                    />
-                    <Text style={styles.textoSeloMes}>
-                      {ehMensal ? `Resumo · ${item.rotuloMes}` : item.rotuloMes}
-                    </Text>
-                  </View>
+              <View style={styles.rodapeComparativo}>
+                <Text
+                  style={[styles.tituloNotificacao, { flex: 1, marginRight: espacamentos.sm }]}
+                  numberOfLines={2}
+                >
+                  {item.titulo}
+                </Text>
 
+                <View style={styles.linkDetalhe}>
                   <View
                     style={[
                       styles.seloVariacao,
@@ -347,41 +342,11 @@ export function CompararScreen({ navigation }) {
                         ehAlta ? styles.textoAlta : styles.textoQueda,
                       ]}
                     >
-                      {ehAlta ? `+${Math.abs(item.percentual)}%` : `-${Math.abs(item.percentual)}%`}
+                      {ehAlta ? 'Acima' : 'Abaixo'}
                     </Text>
                   </View>
-                </View>
 
-                <Pressable
-                  onPress={() => dispensarNotificacaoComparacao(item.id)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Dispensar notificação ${item.titulo}`}
-                  style={({ pressed }) => [
-                    styles.botaoDispensarItem,
-                    pressed && styles.barraPressionada,
-                  ]}
-                >
-                  <Ionicons name="close" size={16} color={cores.textoSecundario} />
-                </Pressable>
-              </View>
-
-              <Text style={styles.tituloNotificacao}>{item.titulo}</Text>
-              <Text style={styles.descricaoNotificacao}>{item.descricao}</Text>
-
-              <View style={styles.rodapeComparativo}>
-                <Text style={styles.comparativoValores}>
-                  {item.valorAnteriorTexto} →{' '}
-                  <Text style={ehAlta ? styles.textoAlta : styles.textoQueda}>
-                    {item.valorAtualTexto}
-                  </Text>
-                </Text>
-
-                <View style={styles.linkDetalhe}>
-                  <Text style={styles.textoLinkDetalhe}>
-                    {ehMensal ? 'Ver lista' : 'Ver produto'}
-                  </Text>
-                  <Ionicons name="chevron-forward" size={14} color={cores.primaria} />
+                  <Ionicons name="chevron-forward" size={16} color={cores.inativo} />
                 </View>
               </View>
             </Pressable>

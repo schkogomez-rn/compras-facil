@@ -1,9 +1,11 @@
 /**
  * Arquivo: src/navigation/AppNavigator.js
  * Papel na arquitetura: Implementa rotas protegidas por autenticação (Supabase Auth)
- * e combina Bottom Tabs (abas principais) com Native Stack Navigator (DetalheProduto e LeitorCodigo).
+ * e combina Bottom Tabs (5 itens com botão central Escanear em destaque) com Native Stack
+ * Navigator (DetalheProduto, DetalheMercado e LeitorCodigo).
  * Conceitos demonstrados: Rotas protegidas (Auth Flow condicional do React Navigation),
- * navegação combinada (Tabs dentro de Stack), ícones dinâmicos Ionicons e botão de logout.
+ * navegação combinada (Tabs dentro de Stack), tabBarButton customizado com ação direta
+ * para o Stack, transições nativas do React Navigation 7 e ícones centralizados.
  */
 
 import React from 'react';
@@ -13,6 +15,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BotaoIcone } from '../components/BotaoIcone';
 import { MarcaCestinhaCabecalho } from '../components/LogoCestinha';
 import { useAuth } from '../context/AuthContext';
 import { CadastroScreen } from '../screens/CadastroScreen';
@@ -24,7 +27,18 @@ import { LeitorCodigoScreen } from '../screens/LeitorCodigoScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { MercadosScreen } from '../screens/MercadosScreen';
 import { RegistrarScreen } from '../screens/RegistrarScreen';
-import { cores, espacamentos, TAMANHO_MINIMO_TOQUE, tipografia } from '../theme';
+import {
+  bordas,
+  cores,
+  espacamentos,
+  opcoesCabecalhoPadrao,
+  sombras,
+  tamanhosIcone,
+  TAMANHO_MINIMO_TOQUE,
+  tipografia,
+} from '../theme';
+import { toqueDestaque, toqueLeve } from '../utils/haptics';
+import { ICONES_DOMINIO, obterIconeAba } from './icones';
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -32,18 +46,17 @@ const Stack = createNativeStackNavigator();
 // Mude para false se quiser demonstrar em sala apenas as 3 abas do MVP.
 const ATIVAR_ABA_MERCADOS_SPRINT_2 = true;
 
-// Mapa de ícones do Ionicons: versão cheia quando a aba está ativa e contorno quando inativa.
-const ICONES_ABAS = {
-  Comparar: { ativo: 'pricetag', inativo: 'pricetag-outline' },
-  Registrar: { ativo: 'add-circle', inativo: 'add-circle-outline' },
-  Historico: { ativo: 'receipt', inativo: 'receipt-outline' },
-  Mercados: { ativo: 'storefront', inativo: 'storefront-outline' },
-};
+// Componente vazio usado apenas como marcador da posição central na barra inferior;
+// o toque abre diretamente a rota LeitorCodigo no Stack sem criar uma tela de aba.
+function TelaAtalhoVazia() {
+  return null;
+}
 
 function BotaoSairCabecalho() {
   const { usuario, sair } = useAuth();
 
   function confirmarSaida() {
+    toqueLeve();
     Alert.alert(
       'Sair da conta',
       `Deseja encerrar a sessão de ${usuario?.email || 'sua conta'}?`,
@@ -61,32 +74,68 @@ function BotaoSairCabecalho() {
   }
 
   return (
-    <Pressable
-      onPress={confirmarSaida}
-      accessibilityRole="button"
+    <BotaoIcone
+      icone={ICONES_DOMINIO.sairContorno}
+      variante="cabecalho"
+      tamanhoIcone={22}
+      aoPressionar={confirmarSaida}
       accessibilityLabel="Sair da conta"
-      style={({ pressed }) => [styles.botaoSair, pressed && styles.botaoPressionado]}
-    >
-      <Ionicons name="log-out-outline" size={22} color={cores.textoClaro} />
-    </Pressable>
+      estilo={styles.botaoSair}
+    />
   );
 }
 
-function AbasPrincipais() {
+// CONCEITO: tabBarButton customizado — permite manter o botão central "Escanear"
+// em destaque visual e acessível de qualquer aba, navegando diretamente para LeitorCodigo no Stack.
+function BotaoCentralEscanear({ aoPressionar }) {
+  return (
+    <View style={styles.envelopeBotaoCentral}>
+      <Pressable
+        onPress={aoPressionar}
+        accessibilityRole="button"
+        accessibilityLabel="Escanear produto ou código de barras"
+        style={({ pressed }) => [
+          styles.botaoCentral,
+          pressed && styles.botaoCentralPressionado,
+        ]}
+      >
+        <Ionicons
+          name={ICONES_DOMINIO.escanear}
+          size={tamanhosIcone.lg}
+          color={cores.verdeNoite}
+        />
+      </Pressable>
+      <Text style={styles.rotuloBotaoCentral} numberOfLines={1}>
+        Escanear
+      </Text>
+    </View>
+  );
+}
+
+function AbasPrincipais({ navigation }) {
   const insets = useSafeAreaInsets();
   const espacoInferior = Math.max(insets.bottom, 10);
+
+  function abrirLeitorCamera() {
+    toqueDestaque();
+    navigation.navigate('LeitorCodigo', { modoInicial: 'produto' });
+  }
 
   return (
     <Tab.Navigator
       screenOptions={({ route }) => ({
-        headerStyle: { backgroundColor: cores.primaria },
-        headerShadowVisible: false,
-        headerTintColor: cores.textoClaro,
-        headerTitleStyle: { fontWeight: '800', fontSize: 18, letterSpacing: -0.3 },
+        ...opcoesCabecalhoPadrao,
+        // CONCEITO: Transição nativa de abas no React Navigation 7 ('shift' | 'fade' | 'none').
+        animation: 'shift',
         headerRight: () => <BotaoSairCabecalho />,
         tabBarActiveTintColor: cores.primaria,
         tabBarInactiveTintColor: cores.inativo,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '700', marginBottom: 2, textAlign: 'center' },
+        tabBarLabelStyle: {
+          fontSize: 11,
+          fontWeight: '700',
+          marginBottom: 2,
+          textAlign: 'center',
+        },
         tabBarItemStyle: {
           minHeight: TAMANHO_MINIMO_TOQUE,
           justifyContent: 'center',
@@ -97,14 +146,13 @@ function AbasPrincipais() {
           backgroundColor: cores.superficie,
           borderTopColor: cores.borda,
           borderTopWidth: 1,
-          height: 60 + espacoInferior,
+          height: 64 + espacoInferior,
           paddingTop: 6,
           paddingBottom: espacoInferior,
         },
-        // CONCEITO: Ícones dinâmicos na barra de abas — muda entre preenchido e contorno via focused.
+        // CONCEITO: Ícones dinâmicos centralizados em src/navigation/icones.js.
         tabBarIcon: ({ focused, color, size }) => {
-          const parIcones = ICONES_ABAS[route.name] || ICONES_ABAS.Comparar;
-          const nomeIcone = focused ? parIcones.ativo : parIcones.inativo;
+          const nomeIcone = obterIconeAba(route.name, focused);
           return (
             <View style={[styles.iconeAbaContainer, focused && styles.iconeAbaAtiva]}>
               <Ionicons name={nomeIcone} size={size - 1} color={color} />
@@ -122,21 +170,49 @@ function AbasPrincipais() {
           tabBarLabel: 'Comparar',
         }}
       />
-      <Tab.Screen
-        name="Registrar"
-        component={RegistrarScreen}
-        options={{ title: 'Registrar compra', tabBarLabel: 'Registrar' }}
-      />
+
       <Tab.Screen
         name="Historico"
         component={HistoricoScreen}
-        options={{ title: 'Lista de Compras', tabBarLabel: 'Lista de Compras' }}
+        options={{
+          title: 'Histórico',
+          tabBarLabel: 'Histórico',
+        }}
       />
+
+      <Tab.Screen
+        name="EscanearAtalho"
+        component={TelaAtalhoVazia}
+        listeners={{
+          tabPress: (evento) => {
+            evento.preventDefault();
+            abrirLeitorCamera();
+          },
+        }}
+        options={{
+          title: 'Escanear',
+          tabBarLabel: 'Escanear',
+          tabBarButton: () => <BotaoCentralEscanear aoPressionar={abrirLeitorCamera} />,
+        }}
+      />
+
+      <Tab.Screen
+        name="Registrar"
+        component={RegistrarScreen}
+        options={{
+          title: 'Registrar compra',
+          tabBarLabel: 'Registrar',
+        }}
+      />
+
       {ATIVAR_ABA_MERCADOS_SPRINT_2 ? (
         <Tab.Screen
           name="Mercados"
           component={MercadosScreen}
-          options={{ title: 'Mercados (Natal/RN)', tabBarLabel: 'Mercados' }}
+          options={{
+            title: 'Mercados (Natal/RN)',
+            tabBarLabel: 'Mercados',
+          }}
         />
       ) : null}
     </Tab.Navigator>
@@ -162,9 +238,10 @@ export function AppNavigator() {
     <NavigationContainer>
       <Stack.Navigator
         screenOptions={{
-          headerStyle: { backgroundColor: cores.primaria },
-          headerTintColor: cores.textoClaro,
-          headerTitleStyle: { fontWeight: '700' },
+          ...opcoesCabecalhoPadrao,
+          headerBackTitleVisible: false,
+          // CONCEITO: Transição nativa do Native Stack Navigator (React Navigation 7).
+          animation: 'slide_from_right',
         }}
       >
         {estaAutenticado ? (
@@ -173,7 +250,7 @@ export function AppNavigator() {
             <Stack.Screen
               name="AbasPrincipais"
               component={AbasPrincipais}
-              options={{ headerShown: false }}
+              options={{ headerShown: false, animation: 'fade' }}
             />
             <Stack.Screen
               name="DetalheProduto"
@@ -188,7 +265,10 @@ export function AppNavigator() {
             <Stack.Screen
               name="LeitorCodigo"
               component={LeitorCodigoScreen}
-              options={{ title: 'Reconhecer produto' }}
+              options={{
+                title: 'Reconhecer produto',
+                animation: 'slide_from_bottom',
+              }}
             />
           </>
         ) : (
@@ -197,7 +277,7 @@ export function AppNavigator() {
             <Stack.Screen
               name="Login"
               component={LoginScreen}
-              options={{ headerShown: false }}
+              options={{ headerShown: false, animation: 'fade' }}
             />
             <Stack.Screen
               name="Cadastro"
@@ -225,23 +305,44 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   botaoSair: {
-    minWidth: TAMANHO_MINIMO_TOQUE,
-    minHeight: TAMANHO_MINIMO_TOQUE,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginRight: espacamentos.xs,
   },
-  botaoPressionado: {
-    opacity: 0.7,
-  },
   iconeAbaContainer: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 3,
-    borderRadius: 999,
+    borderRadius: bordas.pilula,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconeAbaAtiva: {
     backgroundColor: cores.primariaClara,
+  },
+  envelopeBotaoCentral: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    marginTop: -18,
+  },
+  botaoCentral: {
+    width: 52,
+    height: 52,
+    borderRadius: bordas.pilula,
+    backgroundColor: cores.amareloOferta,
+    borderWidth: 3,
+    borderColor: cores.superficie,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...sombras.destaqueBotao,
+  },
+  botaoCentralPressionado: {
+    transform: [{ scale: 0.94 }],
+    opacity: 0.92,
+  },
+  rotuloBotaoCentral: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: cores.primariaEscura,
+    marginTop: 2,
+    marginBottom: 2,
   },
 });

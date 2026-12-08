@@ -1165,7 +1165,7 @@ export function LeitorCodigoScreen({ navigation, route }) {
                     <Ionicons
                       name="sparkles"
                       size={14}
-                      color={modo === 'produto' ? cores.verdeNoite : '#E2E8F0'}
+                      color={modo === 'produto' ? cores.verdeNoite : cores.cameraTextoInativo}
                     />
                     <Text
                       numberOfLines={1}
@@ -1185,7 +1185,7 @@ export function LeitorCodigoScreen({ navigation, route }) {
                     <Ionicons
                       name="barcode-outline"
                       size={15}
-                      color={modo === 'codigo' ? cores.verdeNoite : '#E2E8F0'}
+                      color={modo === 'codigo' ? cores.verdeNoite : cores.cameraTextoInativo}
                     />
                     <Text
                       numberOfLines={1}
@@ -1347,7 +1347,7 @@ const styles = StyleSheet.create({
     flex: 1,
     width: '100%',
     height: '100%',
-    backgroundColor: '#000000',
+    backgroundColor: cores.cameraFundo,
     position: 'relative',
   },
   topoDicaContainer: {
@@ -1363,12 +1363,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    backgroundColor: 'rgba(18, 38, 28, 0.84)',
+    backgroundColor: cores.cameraSobreposicao,
     paddingHorizontal: espacamentos.md,
     paddingVertical: 8,
     borderRadius: bordas.pilula,
     borderWidth: 1,
-    borderColor: 'rgba(255, 200, 61, 0.4)',
+    borderColor: cores.cameraBordaOferta,
   },
   textoInstrucao: {
     color: cores.textoClaro,
@@ -1392,12 +1392,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: espacamentos.md,
   },
   dockInferior: {
-    backgroundColor: 'rgba(18, 38, 28, 0.88)',
+    backgroundColor: cores.cameraSobreposicaoForte,
     borderRadius: bordas.extraGrande,
     padding: espacamentos.md,
     gap: espacamentos.sm,
     borderWidth: 1,
-    borderColor: 'rgba(207, 232, 216, 0.2)',
+    borderColor: cores.cameraBordaMedia,
   },
   linhaModosEUtilidades: {
     flexDirection: 'row',
@@ -1407,11 +1407,11 @@ const styles = StyleSheet.create({
   seletorModos: {
     flex: 1,
     flexDirection: 'row',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: cores.cameraSuperficieClara,
     borderRadius: bordas.pilula,
     padding: 3,
     borderWidth: 1,
-    borderColor: 'rgba(207, 232, 216, 0.16)',
+    borderColor: cores.cameraBordaSuave,
   },
   abaModo: {
     flex: 1,
@@ -1429,7 +1429,7 @@ const styles = StyleSheet.create({
   textoAbaModo: {
     fontSize: tipografia.pequeno,
     fontWeight: '800',
-    color: '#E2E8F0',
+    color: cores.cameraTextoInativo,
   },
   textoAbaModoAtiva: {
     color: cores.verdeNoite,
@@ -1443,9 +1443,9 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: bordas.pilula,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    backgroundColor: cores.cameraBotaoUtilidade,
     borderWidth: 1,
-    borderColor: 'rgba(207, 232, 216, 0.2)',
+    borderColor: cores.cameraBordaMedia,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1465,7 +1465,7 @@ const styles = StyleSheet.create({
   janelaDestaque: {
     borderRadius: bordas.grande,
     borderWidth: 1.5,
-    borderColor: 'rgba(255, 200, 61, 0.45)',
+    borderColor: cores.cameraBordaQuadro,
     backgroundColor: 'transparent',
     overflow: 'hidden',
     position: 'relative',
@@ -1510,7 +1510,7 @@ const styles = StyleSheet.create({
     right: 16,
     top: '50%',
     height: 2,
-    backgroundColor: 'rgba(255, 200, 61, 0.9)',
+    backgroundColor: cores.cameraLaserOferta,
   },
   linhaVarredura: {
     position: 'absolute',
@@ -1519,17 +1519,13 @@ const styles = StyleSheet.create({
     height: 3,
     borderRadius: bordas.pilula,
     backgroundColor: cores.amareloOferta,
-    shadowColor: cores.amareloOferta,
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.9,
-    shadowRadius: 8,
-    elevation: 4,
+    ...sombras.brilhoOferta,
   },
   areaInferiorControles: {
     gap: espacamentos.sm,
   },
   cartaoAviso: {
-    backgroundColor: 'rgba(255, 255, 255, 0.97)',
+    backgroundColor: cores.cameraCartaoAviso,
     borderRadius: bordas.grande,
     padding: espacamentos.md,
     borderLeftWidth: 4,
@@ -1596,9 +1592,9 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: bordas.pilula,
-    backgroundColor: 'rgba(18, 38, 28, 0.86)',
+    backgroundColor: cores.cameraSobreposicaoMedia,
     borderWidth: 1,
-    borderColor: 'rgba(207, 232, 216, 0.25)',
+    borderColor: cores.cameraBordaForte,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1606,9 +1602,9 @@ const styles = StyleSheet.create({
     minHeight: 50,
     paddingHorizontal: espacamentos.xl,
     borderRadius: bordas.pilula,
-    backgroundColor: 'rgba(18, 38, 28, 0.86)',
+    backgroundColor: cores.cameraSobreposicaoMedia,
     borderWidth: 1,
-    borderColor: 'rgba(207, 232, 216, 0.25)',
+    borderColor: cores.cameraBordaForte,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

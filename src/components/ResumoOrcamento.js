@@ -7,9 +7,20 @@
  */
 
 import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { bordas, cores, espacamentos, estilosTipografia, sombras, tipografia } from '../theme';
+import { ICONES_DOMINIO } from '../navigation/icones';
+import {
+  bordas,
+  cores,
+  espacamentos,
+  estilosTipografia,
+  sombras,
+  status,
+  TAMANHO_MINIMO_TOQUE,
+  tipografia,
+} from '../theme';
+import { toqueLeve } from '../utils/haptics';
 import {
   calcularAcumuladoAnual,
   calcularResumoMensal,
@@ -22,6 +33,8 @@ export function ResumoOrcamento({
   totalProdutosEmAlta = 0,
   mesReferenciaISO = hojeISO(),
   anoReferencia,
+  aoAbrirMes,
+  aoAbrirAno,
 }) {
   const anoCalculo = useMemo(
     () => Number(anoReferencia || String(mesReferenciaISO).slice(0, 4)) || Number(hojeISO().slice(0, 4)),
@@ -38,40 +51,81 @@ export function ResumoOrcamento({
     [compras, anoCalculo]
   );
 
+  function abrirHistoricoMes() {
+    if (!aoAbrirMes) {
+      return;
+    }
+    toqueLeve();
+    aoAbrirMes(resumoMes.mesReferencia);
+  }
+
+  function abrirHistoricoAno() {
+    if (!aoAbrirAno) {
+      return;
+    }
+    toqueLeve();
+    aoAbrirAno(`${resumoAno.ano}-todos`);
+  }
+
   return (
     <View style={styles.cartao}>
       <View style={styles.gradeGastos}>
-        <View style={styles.blocoGastoMes}>
+        <Pressable
+          onPress={abrirHistoricoMes}
+          disabled={!aoAbrirMes}
+          accessibilityRole={aoAbrirMes ? 'button' : 'text'}
+          accessibilityLabel={`Gasto em ${formatarMesAnoLegivel(resumoMes.mesReferencia)}: ${formatarReais(resumoMes.totalGastoMes)}. Toque para abrir o histórico filtrado pelo mês.`}
+          style={({ pressed }) => [
+            styles.blocoGastoMes,
+            aoAbrirMes && pressed && styles.blocoPressionado,
+          ]}
+        >
           <View style={styles.topoBloco}>
-            <Ionicons name="calendar-outline" size={14} color={cores.primaria} />
+            <Ionicons name={ICONES_DOMINIO.orcamentoContorno} size={14} color={cores.primaria} />
             <Text style={styles.rotuloBloco} numberOfLines={1}>
               Gasto em {formatarMesAnoLegivel(resumoMes.mesReferencia)}
             </Text>
+            {aoAbrirMes ? (
+              <Ionicons name={ICONES_DOMINIO.avancar} size={13} color={cores.inativo} />
+            ) : null}
           </View>
           <Text style={styles.valorMes}>{formatarReais(resumoMes.totalGastoMes)}</Text>
           <Text style={styles.detalheBloco}>
             {resumoMes.quantidadeComprasMes}{' '}
             {resumoMes.quantidadeComprasMes === 1 ? 'registro no mês' : 'registros no mês'}
+            {aoAbrirMes ? ' · Ver histórico' : ''}
           </Text>
-        </View>
+        </Pressable>
 
         <View style={styles.divisorVertical} />
 
-        <View style={styles.blocoGastoAno}>
+        <Pressable
+          onPress={abrirHistoricoAno}
+          disabled={!aoAbrirAno}
+          accessibilityRole={aoAbrirAno ? 'button' : 'text'}
+          accessibilityLabel={`Acumulado de ${resumoAno.ano}: ${formatarReais(resumoAno.totalAcumuladoAno)}`}
+          style={({ pressed }) => [
+            styles.blocoGastoAno,
+            aoAbrirAno && pressed && styles.blocoPressionado,
+          ]}
+        >
           <View style={styles.topoBloco}>
-            <Ionicons name="stats-chart-outline" size={14} color={cores.primariaEscura} />
+            <Ionicons name={ICONES_DOMINIO.estatisticas} size={14} color={cores.primariaEscura} />
             <Text style={styles.rotuloBloco} numberOfLines={1}>
               Acumulado {resumoAno.ano}
             </Text>
+            {aoAbrirAno ? (
+              <Ionicons name={ICONES_DOMINIO.avancar} size={13} color={cores.inativo} />
+            ) : null}
           </View>
           <Text style={styles.valorAno}>{formatarReais(resumoAno.totalAcumuladoAno)}</Text>
           <Text style={styles.detalheAno}>Zera a cada fim de ano</Text>
-        </View>
+        </Pressable>
       </View>
 
       {totalProdutosEmAlta > 0 ? (
         <View style={styles.bannerAlta}>
-          <Ionicons name="trending-up" size={15} color={cores.erro} />
+          <Ionicons name={ICONES_DOMINIO.alta} size={15} color={status.alta.texto} />
           <Text style={styles.textoBannerAlta}>
             {totalProdutosEmAlta}{' '}
             {totalProdutosEmAlta === 1
@@ -102,11 +156,16 @@ const styles = StyleSheet.create({
   },
   blocoGastoMes: {
     flex: 1,
+    minHeight: TAMANHO_MINIMO_TOQUE,
     gap: 2,
   },
   blocoGastoAno: {
     flex: 1,
+    minHeight: TAMANHO_MINIMO_TOQUE,
     gap: 2,
+  },
+  blocoPressionado: {
+    opacity: 0.78,
   },
   divisorVertical: {
     width: 1,
@@ -151,9 +210,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: cores.erroClaro,
+    backgroundColor: status.alta.fundo,
     borderWidth: 1,
-    borderColor: cores.erroBorda,
+    borderColor: status.alta.borda,
     paddingHorizontal: espacamentos.sm,
     paddingVertical: 7,
     borderRadius: bordas.media,
@@ -161,7 +220,7 @@ const styles = StyleSheet.create({
   textoBannerAlta: {
     flex: 1,
     fontSize: 12,
-    color: cores.texto,
+    color: status.alta.texto,
     fontWeight: '700',
   },
 });

@@ -17,9 +17,12 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ChipFiltro } from '../components/ChipFiltro';
+import { EsqueletoCarregando } from '../components/EsqueletoCarregando';
 import { EstadoVazio } from '../components/EstadoVazio';
 import { useCompras } from '../context/ComprasContext';
 import { AVISO_DADOS_EXEMPLO } from '../data/mercadosNatal';
+import { ICONES_DOMINIO } from '../navigation/icones';
 import {
   bordas,
   cores,
@@ -29,7 +32,14 @@ import {
 } from '../theme';
 
 export function MercadosScreen({ navigation }) {
-  const { mercados, mercadosVemDaNuvem, sincronizando, sincronizarComNuvem } = useCompras();
+  const {
+    mercados,
+    mercadosVemDaNuvem,
+    carregando,
+    erroPersistencia,
+    sincronizando,
+    sincronizarComNuvem,
+  } = useCompras();
   const [bairroSelecionado, setBairroSelecionado] = useState('Todos');
   const [busca, setBusca] = useState('');
 
@@ -68,8 +78,23 @@ export function MercadosScreen({ navigation }) {
     navigation.navigate('DetalheMercado', { mercadoId: mercado.id });
   }
 
+  if (carregando && mercados.length === 0) {
+    return (
+      <SafeAreaView style={styles.container} edges={['left', 'right']}>
+        <EsqueletoCarregando quantidade={5} />
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right']}>
+      {erroPersistencia ? (
+        <View style={styles.bannerErro}>
+          <Ionicons name={ICONES_DOMINIO.alertaCirculo} size={16} color={cores.erro} />
+          <Text style={styles.textoErro}>{erroPersistencia}</Text>
+        </View>
+      ) : null}
+
       <View
         style={[
           styles.bannerExemplo,
@@ -77,7 +102,7 @@ export function MercadosScreen({ navigation }) {
         ]}
       >
         <Ionicons
-          name={mercadosVemDaNuvem ? 'cloud-done-outline' : 'information-circle-outline'}
+          name={mercadosVemDaNuvem ? ICONES_DOMINIO.nuvemConectado : ICONES_DOMINIO.informacao}
           size={18}
           color={mercadosVemDaNuvem ? cores.sucesso : cores.destaque}
         />
@@ -90,7 +115,7 @@ export function MercadosScreen({ navigation }) {
 
       <View style={styles.containerFiltros}>
         <View style={styles.caixaBusca}>
-          <Ionicons name="search-outline" size={17} color={cores.textoSecundario} />
+          <Ionicons name={ICONES_DOMINIO.busca} size={17} color={cores.textoSecundario} />
           <TextInput
             value={busca}
             onChangeText={setBusca}
@@ -107,7 +132,7 @@ export function MercadosScreen({ navigation }) {
               accessibilityLabel="Limpar busca de mercados"
               style={styles.botaoLimparBusca}
             >
-              <Ionicons name="close-circle" size={18} color={cores.inativo} />
+              <Ionicons name={ICONES_DOMINIO.fecharCirculo} size={18} color={cores.inativo} />
             </Pressable>
           ) : null}
         </View>
@@ -120,16 +145,13 @@ export function MercadosScreen({ navigation }) {
           {bairrosDisponiveis.map((bairro) => {
             const ativo = bairro === bairroSelecionado;
             return (
-              <Pressable
+              <ChipFiltro
                 key={bairro}
-                onPress={() => setBairroSelecionado(bairro)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: ativo }}
+                rotulo={bairro}
+                ativo={ativo}
+                aoPressionar={() => setBairroSelecionado(bairro)}
                 accessibilityLabel={`Filtrar mercados pelo bairro ${bairro}`}
-                style={[styles.chip, ativo && styles.chipAtivo]}
-              >
-                <Text style={[styles.textoChip, ativo && styles.textoChipAtivo]}>{bairro}</Text>
-              </Pressable>
+              />
             );
           })}
         </ScrollView>
@@ -161,7 +183,7 @@ export function MercadosScreen({ navigation }) {
             ]}
           >
             <View style={styles.iconeLinha}>
-              <Ionicons name="storefront-outline" size={18} color={cores.primaria} />
+              <Ionicons name={ICONES_DOMINIO.mercadosContorno} size={18} color={cores.primaria} />
             </View>
 
             <View style={styles.blocoNomeLinha}>
@@ -176,13 +198,13 @@ export function MercadosScreen({ navigation }) {
                   {item.bairro}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={cores.inativo} />
+              <Ionicons name={ICONES_DOMINIO.avancar} size={18} color={cores.inativo} />
             </View>
           </Pressable>
         )}
         ListEmptyComponent={
           <EstadoVazio
-            icone="storefront-outline"
+            icone={ICONES_DOMINIO.mercadosContorno}
             titulo="Nenhum mercado encontrado"
             mensagem="Altere a busca ou selecione outro bairro para ver a lista de mercados."
             textoBotao="Mostrar todos"
@@ -201,6 +223,24 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: cores.fundo,
+  },
+  bannerErro: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espacamentos.xs + 2,
+    marginHorizontal: espacamentos.lg,
+    marginTop: espacamentos.sm,
+    padding: espacamentos.sm,
+    backgroundColor: cores.erroClaro,
+    borderWidth: 1,
+    borderColor: cores.erroBorda,
+    borderRadius: bordas.media,
+  },
+  textoErro: {
+    flex: 1,
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.erroEscuro,
   },
   bannerExemplo: {
     flexDirection: 'row',

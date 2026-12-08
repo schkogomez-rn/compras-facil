@@ -1,13 +1,13 @@
 /**
  * Arquivo: src/screens/HistoricoScreen.js
- * Papel na arquitetura: Exibe a Lista de Compras com seletor de ano/mês e contagem de itens
- * comprados na parte superior, listando apenas nome do produto e valor; todos os detalhes
- * completos abrem na tela DetalheProduto somente após o clique no item.
- * Conceitos demonstrados: FlatList, filtro por período e busca com useMemo, ScrollView
- * horizontal de chips de meses, navegação com parâmetros serializáveis e acessibilidade.
+ * Papel na arquitetura: Exibe o Histórico de Compras com seletor de ano/mês e contagem de itens
+ * comprados na parte superior, listando produto e valor; os detalhes completos abrem na tela
+ * DetalheProduto ao toque. Também recebe filtros de mês/ano por route.params (links contextuais).
+ * Conceitos demonstrados: FlatList, filtro por período e busca com useMemo, navegação com
+ * parâmetros serializáveis (prefixoMes), ícones centralizados e acessibilidade.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Pressable,
@@ -20,8 +20,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CatalogoCodigoBarrasModal } from '../components/CatalogoCodigoBarrasModal';
+import { ChipFiltro } from '../components/ChipFiltro';
+import { EsqueletoCarregando } from '../components/EsqueletoCarregando';
 import { EstadoVazio } from '../components/EstadoVazio';
 import { useCompras } from '../context/ComprasContext';
+import { ICONES_DOMINIO } from '../navigation/icones';
 import {
   bordas,
   cores,
@@ -39,10 +42,12 @@ import {
   hojeISO,
 } from '../utils/preco';
 
-export function HistoricoScreen({ navigation }) {
+export function HistoricoScreen({ route, navigation }) {
   const {
     compras,
     produtosCadastrados,
+    carregando,
+    erroPersistencia,
     sincronizando,
     sincronizarComNuvem,
   } = useCompras();
@@ -55,6 +60,27 @@ export function HistoricoScreen({ navigation }) {
   const [mesSelecionado, setMesSelecionado] = useState(mesAtual); // 'todos' | '01'..'12'
   const [busca, setBusca] = useState('');
   const [modalCadastradosAberto, setModalCadastradosAberto] = useState(false);
+
+  const prefixoMesParam = route?.params?.prefixoMes;
+  const filtradoEmParam = route?.params?.filtradoEm;
+
+  // CONCEITO: Link contextual — quando outra tela (ex.: Resumo mensal em Comparar) navega
+  // para Histórico passando prefixoMes (AAAA-MM), aplicamos o filtro automaticamente.
+  useEffect(() => {
+    if (!prefixoMesParam || typeof prefixoMesParam !== 'string') {
+      return;
+    }
+    const [anoTexto, mesTexto] = prefixoMesParam.split('-');
+    const anoNumero = Number(anoTexto);
+    if (Number.isInteger(anoNumero) && anoNumero > 2000) {
+      setAnoSelecionado(anoNumero);
+    }
+    if (mesTexto && /^(0[1-9]|1[0-2])$/.test(mesTexto)) {
+      setMesSelecionado(mesTexto);
+    } else if (mesTexto === 'todos') {
+      setMesSelecionado('todos');
+    }
+  }, [prefixoMesParam, filtradoEmParam]);
 
   const resumoMeses = useMemo(
     () => calcularResumoPorMesesDoAno(compras, anoSelecionado),
@@ -134,8 +160,23 @@ export function HistoricoScreen({ navigation }) {
     });
   }
 
+  if (carregando) {
+    return (
+      <SafeAreaView style={styles.container} edges={['left', 'right']}>
+        <EsqueletoCarregando quantidade={5} />
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right']}>
+      {erroPersistencia ? (
+        <View style={styles.bannerErro}>
+          <Ionicons name={ICONES_DOMINIO.alertaCirculo} size={16} color={cores.erro} />
+          <Text style={styles.textoErro}>{erroPersistencia}</Text>
+        </View>
+      ) : null}
+
       <View style={styles.cabecalhoFiltros}>
         {/* Seletor de ano */}
         <View style={styles.linhaTopoPeriodo}>
@@ -146,7 +187,7 @@ export function HistoricoScreen({ navigation }) {
               accessibilityLabel={`Ano anterior (${anoSelecionado - 1})`}
               style={({ pressed }) => [styles.botaoAno, pressed && styles.botaoPressionado]}
             >
-              <Ionicons name="chevron-back" size={17} color={cores.primaria} />
+              <Ionicons name={ICONES_DOMINIO.voltar} size={17} color={cores.primaria} />
             </Pressable>
 
             <Text style={styles.textoAno}>{anoSelecionado}</Text>
@@ -157,13 +198,11 @@ export function HistoricoScreen({ navigation }) {
               accessibilityLabel={`Próximo ano (${anoSelecionado + 1})`}
               style={({ pressed }) => [styles.botaoAno, pressed && styles.botaoPressionado]}
             >
-              <Ionicons name="chevron-forward" size={17} color={cores.primaria} />
+              <Ionicons name={ICONES_DOMINIO.avancar} size={17} color={cores.primaria} />
             </Pressable>
           </View>
 
-          <Text style={{ fontSize: tipografia.micro, fontWeight: '700', color: cores.textoSecundario }}>
-            Selecione o mês
-          </Text>
+          <Text style={styles.dicaMes}>Selecione o mês</Text>
         </View>
 
         {/* Seletor horizontal de cada mês */}
@@ -172,55 +211,26 @@ export function HistoricoScreen({ navigation }) {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.listaMesesScroll}
         >
-          <Pressable
-            onPress={() => setMesSelecionado('todos')}
-            accessibilityRole="button"
-            accessibilityState={{ selected: mesSelecionado === 'todos' }}
+          <ChipFiltro
+            rotulo="Todos"
+            ativo={mesSelecionado === 'todos'}
+            aoPressionar={() => setMesSelecionado('todos')}
             accessibilityLabel={`Selecionar todos os meses de ${anoSelecionado}`}
-            style={({ pressed }) => [
-              styles.chipMes,
-              mesSelecionado === 'todos' && styles.chipMesAtivo,
-              pressed && styles.botaoPressionado,
-            ]}
-          >
-            <Text
-              style={[
-                styles.textoChipMes,
-                mesSelecionado === 'todos' && styles.textoChipMesAtivo,
-              ]}
-            >
-              Todos
-            </Text>
-          </Pressable>
+          />
 
           {resumoMeses.map((mes) => {
             const ativo = mesSelecionado === mes.mesNumero;
             const temItens = mes.quantidadeCompras > 0;
 
             return (
-              <Pressable
+              <ChipFiltro
                 key={mes.prefixoMes}
-                onPress={() => setMesSelecionado(mes.mesNumero)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: ativo }}
+                rotulo={mes.nomeCurto}
+                ativo={ativo}
+                destaqueSuave={temItens}
+                aoPressionar={() => setMesSelecionado(mes.mesNumero)}
                 accessibilityLabel={`Selecionar ${mes.nomeCompleto} de ${mes.ano}`}
-                style={({ pressed }) => [
-                  styles.chipMes,
-                  temItens && !ativo && styles.chipMesComItens,
-                  ativo && styles.chipMesAtivo,
-                  pressed && styles.botaoPressionado,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.textoChipMes,
-                    temItens && !ativo && styles.textoChipMesComItens,
-                    ativo && styles.textoChipMesAtivo,
-                  ]}
-                >
-                  {mes.nomeCurto}
-                </Text>
-              </Pressable>
+              />
             );
           })}
         </ScrollView>
@@ -251,24 +261,24 @@ export function HistoricoScreen({ navigation }) {
 
         {comprasDoPeriodo.length > 0 ? (
           <View style={styles.caixaBusca}>
-            <Ionicons name="search-outline" size={17} color={cores.textoSecundario} />
+            <Ionicons name={ICONES_DOMINIO.busca} size={17} color={cores.textoSecundario} />
             <TextInput
               value={busca}
               onChangeText={setBusca}
-              placeholder={`Buscar em ${rotuloPeriodo}...`}
+              placeholder={`Buscar no histórico de ${rotuloPeriodo}...`}
               placeholderTextColor={cores.inativo}
               returnKeyType="search"
-              accessibilityLabel="Buscar na lista de compras"
+              accessibilityLabel="Buscar no histórico de compras"
               style={styles.inputBusca}
             />
             {busca.length > 0 ? (
               <Pressable
                 onPress={() => setBusca('')}
                 accessibilityRole="button"
-                accessibilityLabel="Limpar busca da lista de compras"
+                accessibilityLabel="Limpar busca do histórico de compras"
                 style={styles.botaoLimparBusca}
               >
-                <Ionicons name="close-circle" size={18} color={cores.inativo} />
+                <Ionicons name={ICONES_DOMINIO.fecharCirculo} size={18} color={cores.inativo} />
               </Pressable>
             ) : null}
           </View>
@@ -278,20 +288,20 @@ export function HistoricoScreen({ navigation }) {
       {compras.length === 0 ? (
         <View style={styles.listaVazia}>
           <EstadoVazio
-            icone="receipt-outline"
-            titulo="Sua lista de compras está vazia"
+            icone={ICONES_DOMINIO.historicoContorno}
+            titulo="Seu histórico de compras está vazio"
             mensagem="Todas as compras cadastradas aparecerão aqui em ordem da mais recente para a mais antiga."
-            textoBotao="Cadastrar compra"
+            textoBotao="Registrar compra"
             aoPressionarBotao={() => navigation.navigate('Registrar')}
           />
         </View>
       ) : comprasDoPeriodo.length === 0 ? (
         <View style={styles.listaVazia}>
           <EstadoVazio
-            icone="calendar-outline"
+            icone={ICONES_DOMINIO.calendario}
             titulo={`Sem compras em ${rotuloPeriodo}`}
-            mensagem="Nenhum item foi comprado neste período. Escolha outro mês acima ou cadastre uma nova compra."
-            textoBotao={mesSelecionado !== 'todos' ? 'Ver todos os meses' : 'Cadastrar compra'}
+            mensagem="Nenhum item foi comprado neste período. Escolha outro mês acima ou registre uma nova compra."
+            textoBotao={mesSelecionado !== 'todos' ? 'Ver todos os meses' : 'Registrar compra'}
             aoPressionarBotao={() =>
               mesSelecionado !== 'todos'
                 ? setMesSelecionado('todos')
@@ -340,7 +350,7 @@ export function HistoricoScreen({ navigation }) {
             )}
             ListEmptyComponent={
               <EstadoVazio
-                icone="search-outline"
+                icone={ICONES_DOMINIO.busca}
                 titulo="Nenhum registro encontrado"
                 mensagem={`Nenhuma compra em ${rotuloPeriodo} corresponde a "${busca.trim()}".`}
                 textoBotao="Limpar busca"
@@ -366,6 +376,24 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: cores.fundo,
+  },
+  bannerErro: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espacamentos.xs + 2,
+    marginHorizontal: espacamentos.md,
+    marginTop: espacamentos.sm,
+    padding: espacamentos.sm,
+    backgroundColor: cores.erroClaro,
+    borderWidth: 1,
+    borderColor: cores.erroBorda,
+    borderRadius: bordas.media,
+  },
+  textoErro: {
+    flex: 1,
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.erroEscuro,
   },
   cabecalhoFiltros: {
     backgroundColor: cores.superficie,
@@ -402,6 +430,11 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: cores.texto,
     paddingHorizontal: 6,
+  },
+  dicaMes: {
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    color: cores.textoSecundario,
   },
   botaoCadastrados: {
     minHeight: 36,

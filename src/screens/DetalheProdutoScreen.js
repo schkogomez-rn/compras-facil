@@ -24,7 +24,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CampoTexto } from '../components/CampoTexto';
 import { EstadoVazio } from '../components/EstadoVazio';
+import { GraficoLinha } from '../components/GraficoLinha';
+import { Selo } from '../components/Selo';
 import { useCompras } from '../context/ComprasContext';
+import { ICONES_DOMINIO } from '../navigation/icones';
 import {
   bordas,
   cores,
@@ -35,6 +38,8 @@ import {
   tipografia,
 } from '../theme';
 import { calcularVariacaoProduto, formatarMesAnoLegivel } from '../utils/alertasOrcamento';
+import { construirSerieEvolucaoProduto } from '../utils/analises';
+import { feedbackSucesso, toqueLeve } from '../utils/haptics';
 import {
   agruparPorProduto,
   converterNumeroDecimal,
@@ -171,6 +176,8 @@ export function DetalheProdutoScreen({ route, navigation }) {
         navigation.setParams({ chaveProduto: novaChave });
       }
       setModalEdicaoVisivel(false);
+      feedbackSucesso();
+      Alert.alert('Registro atualizado', 'As alterações do produto foram salvas com sucesso.');
     } catch (erro) {
       Alert.alert('Erro ao salvar', erro?.message || 'Não foi possível atualizar o produto.');
     } finally {
@@ -232,6 +239,11 @@ export function DetalheProdutoScreen({ route, navigation }) {
 
   const variacao = useMemo(
     () => (produto ? calcularVariacaoProduto(produto) : null),
+    [produto]
+  );
+
+  const serieEvolucao = useMemo(
+    () => construirSerieEvolucaoProduto(produto),
     [produto]
   );
 
@@ -339,21 +351,27 @@ export function DetalheProdutoScreen({ route, navigation }) {
                     variacao.tipo === 'queda' && styles.variacaoQueda,
                   ]}
                 >
-                  <Ionicons
-                    name={
+                  <Selo
+                    texto={
                       variacao.tipo === 'alta'
-                        ? 'trending-up'
+                        ? `+${Math.abs(variacao.percentual)}%`
                         : variacao.tipo === 'queda'
-                        ? 'trending-down'
-                        : 'remove-outline'
+                        ? `-${Math.abs(variacao.percentual)}%`
+                        : 'Estável'
                     }
-                    size={16}
-                    color={
+                    variante={
                       variacao.tipo === 'alta'
-                        ? cores.erro
+                        ? 'alta'
                         : variacao.tipo === 'queda'
-                        ? cores.sucesso
-                        : cores.textoSecundario
+                        ? 'economia'
+                        : 'neutro'
+                    }
+                    icone={
+                      variacao.tipo === 'alta'
+                        ? ICONES_DOMINIO.alta
+                        : variacao.tipo === 'queda'
+                        ? ICONES_DOMINIO.queda
+                        : ICONES_DOMINIO.estavel
                     }
                   />
                   <Text style={styles.textoVariacao}>{variacao.mensagem}</Text>
@@ -362,6 +380,7 @@ export function DetalheProdutoScreen({ route, navigation }) {
 
               <Pressable
                 onPress={() => {
+                  toqueLeve();
                   const maisRecente = produto.compras[0] || produto.melhorCompra;
                   navigation.navigate('AbasPrincipais', {
                     screen: 'Registrar',
@@ -386,8 +405,8 @@ export function DetalheProdutoScreen({ route, navigation }) {
                   pressed && styles.botaoPressionado,
                 ]}
               >
-                <Ionicons name="add-circle-outline" size={20} color={cores.textoClaro} />
-                <Text style={styles.textoBotaoAtualizar}>Atualizar preço deste produto</Text>
+                <Ionicons name={ICONES_DOMINIO.registrarContorno} size={20} color={cores.textoClaro} />
+                <Text style={styles.textoBotaoAtualizar}>Registrar nova compra</Text>
               </Pressable>
 
               <View style={styles.linhaAcoesSecundarias}>
@@ -435,6 +454,18 @@ export function DetalheProdutoScreen({ route, navigation }) {
                 </Pressable>
               ) : null}
             </View>
+
+            <GraficoLinha
+              pontos={serieEvolucao.pontos}
+              unidadeBase={serieEvolucao.unidadeBase}
+              menorPrecoBase={serieEvolucao.menorPrecoBase}
+              maiorPrecoBase={serieEvolucao.maiorPrecoBase}
+              subtitulo={
+                serieEvolucao.mercados.length > 1
+                  ? `Evolução entre ${serieEvolucao.mercados.length} mercados · toque em um ponto`
+                  : undefined
+              }
+            />
 
             <Text style={styles.tituloHistorico}>
               Histórico de preços (mais recente primeiro)
@@ -1037,7 +1068,7 @@ const styles = StyleSheet.create({
     borderTopColor: cores.bordaSuave,
   },
   acoesRegistroMelhor: {
-    borderTopColor: 'rgba(18, 38, 28, 0.14)',
+    borderTopColor: cores.bordaEscuraSuave,
   },
   botaoRegistroEditar: {
     flexDirection: 'row',
@@ -1049,7 +1080,7 @@ const styles = StyleSheet.create({
     backgroundColor: cores.primariaClara,
   },
   botaoRegistroEditarMelhor: {
-    backgroundColor: 'rgba(255, 255, 255, 0.62)',
+    backgroundColor: cores.superficieTranslucida,
   },
   textoRegistroEditar: {
     fontSize: tipografia.micro,

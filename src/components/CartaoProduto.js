@@ -8,8 +8,19 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { bordas, cores, espacamentos, TAMANHO_MINIMO_TOQUE, tipografia } from '../theme';
+import { ICONES_DOMINIO } from '../navigation/icones';
+import {
+  bordas,
+  cores,
+  espacamentos,
+  estilosTipografia,
+  sombras,
+  status,
+  TAMANHO_MINIMO_TOQUE,
+  tipografia,
+} from '../theme';
 import { formatarDataBR, formatarReais } from '../utils/preco';
+import { Selo } from './Selo';
 
 // CONCEITO: Props — recebe o objeto agrupado "produto" e a função "aoPressionar"
 // para manter o componente visual desacoplado da navegação.
@@ -35,10 +46,12 @@ export function CartaoProduto({ produto, variacao, aoPressionar }) {
           ) : null}
         </View>
 
-        <View style={styles.seloMelhorPreco}>
-          <Ionicons name="trophy" size={13} color={cores.verdeNoite} />
-          <Text style={styles.textoSelo}>Mais barato</Text>
-        </View>
+        <Selo
+          texto="Mais barato"
+          variante="melhorPreco"
+          destaque
+          icone={ICONES_DOMINIO.melhorPreco}
+        />
       </View>
 
       <View style={styles.linhaPreco}>
@@ -52,12 +65,12 @@ export function CartaoProduto({ produto, variacao, aoPressionar }) {
           </Text>
         </View>
 
-        <Ionicons name="chevron-forward" size={20} color={cores.inativo} />
+        <Ionicons name={ICONES_DOMINIO.avancar} size={20} color={cores.inativo} />
       </View>
 
       <View style={styles.rodape}>
         <View style={styles.infoMercado}>
-          <Ionicons name="storefront-outline" size={15} color={cores.primaria} />
+          <Ionicons name={ICONES_DOMINIO.mercadosContorno} size={15} color={cores.primaria} />
           <Text style={styles.textoMercado} numberOfLines={1}>
             {melhorCompra.mercado}
           </Text>
@@ -71,7 +84,7 @@ export function CartaoProduto({ produto, variacao, aoPressionar }) {
 
       {variacao && variacao.tipo === 'alta' ? (
         <View style={styles.alertaVariacao}>
-          <Ionicons name="trending-up" size={14} color={cores.erro} />
+          <Ionicons name={ICONES_DOMINIO.alta} size={14} color={status.alta.texto} />
           <Text style={styles.textoAlertaVariacao}>{variacao.mensagem}</Text>
         </View>
       ) : null}
@@ -88,6 +101,7 @@ const styles = StyleSheet.create({
     marginBottom: espacamentos.md,
     borderWidth: 1,
     borderColor: cores.borda,
+    ...sombras.cartao,
   },
   cartaoPressionado: {
     opacity: 0.9,
@@ -112,20 +126,6 @@ const styles = StyleSheet.create({
     color: cores.textoSecundario,
     marginTop: 2,
   },
-  seloMelhorPreco: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: cores.amareloOferta,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: bordas.pilula,
-  },
-  textoSelo: {
-    fontSize: tipografia.micro,
-    fontWeight: '800',
-    color: cores.verdeNoite,
-  },
   linhaPreco: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -133,11 +133,11 @@ const styles = StyleSheet.create({
     marginTop: espacamentos.md,
     paddingTop: espacamentos.sm,
     borderTopWidth: 1,
-    borderTopColor: cores.fundo,
+    borderTopColor: cores.bordaSuave,
   },
   precoBase: {
     fontSize: tipografia.titulo,
-    fontWeight: '800',
+    ...estilosTipografia.preco,
     color: cores.primaria,
   },
   unidadeBase: {
@@ -174,7 +174,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: cores.erroClaro,
+    backgroundColor: status.alta.fundo,
+    borderWidth: 1,
+    borderColor: status.alta.borda,
     paddingHorizontal: espacamentos.sm,
     paddingVertical: 6,
     borderRadius: bordas.pequena,
@@ -182,7 +184,7 @@ const styles = StyleSheet.create({
   textoAlertaVariacao: {
     flex: 1,
     fontSize: tipografia.micro,
-    color: cores.erro,
-    fontWeight: '600',
+    color: status.alta.texto,
+    fontWeight: '700',
   },
 });

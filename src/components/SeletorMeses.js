@@ -192,8 +192,8 @@ const styles = StyleSheet.create({
     ...sombras.cartao,
   },
   cartaoMesComRegistro: {
-    borderColor: '#C5E6D8',
-    backgroundColor: '#F7FCFA',
+    borderColor: cores.sucessoBordaSuave,
+    backgroundColor: cores.sucessoSuperficieSuave,
   },
   cartaoMesCorrente: {
     borderColor: cores.primaria,

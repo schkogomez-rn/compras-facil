@@ -8,31 +8,48 @@
  * FlatList com cabeçalho, navegação com parâmetros serializáveis e pull-to-refresh.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
+  Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CabecalhoSecao } from '../components/CabecalhoSecao';
+import { CartaoResumo } from '../components/CartaoResumo';
+import { ChipFiltro } from '../components/ChipFiltro';
+import { EsqueletoCarregando } from '../components/EsqueletoCarregando';
 import { EstadoVazio } from '../components/EstadoVazio';
+import { GraficoBarras } from '../components/GraficoBarras';
+import { PainelInsights } from '../components/PainelInsights';
 import { ResumoOrcamento } from '../components/ResumoOrcamento';
+import { Selo } from '../components/Selo';
 import { useCompras } from '../context/ComprasContext';
+import { ICONES_DOMINIO } from '../navigation/icones';
 import {
   bordas,
   cores,
   espacamentos,
   estilosTipografia,
   sombras,
+  status,
   TAMANHO_MINIMO_TOQUE,
   tipografia,
 } from '../theme';
-import { calcularVariacaoProduto } from '../utils/alertasOrcamento';
-import { hojeISO } from '../utils/preco';
+import {
+  calcularMetricasPainel,
+  construirSerieGastosMensais,
+  gerarInsightsEmLinguagemClara,
+  gerarRelatorioMensalTexto,
+} from '../utils/analises';
+import { feedbackSucesso, toqueLeve } from '../utils/haptics';
+import { formatarReais, hojeISO } from '../utils/preco';
 
 export function CompararScreen({ navigation }) {
   const {
@@ -52,20 +69,28 @@ export function CompararScreen({ navigation }) {
   } = useCompras();
 
   const [filtroTipo, setFiltroTipo] = useState('todas'); // 'todas' | 'alta' | 'queda'
-
   const dataAtualISO = hojeISO();
   const anoAtual = Number(dataAtualISO.slice(0, 4)) || new Date().getFullYear();
+  const [anoGrafico, setAnoGrafico] = useState(anoAtual);
 
-  const totalProdutosEmAlta = useMemo(() => {
-    let contagem = 0;
-    for (const grupo of produtosAgrupados) {
-      const variacao = calcularVariacaoProduto(grupo);
-      if (variacao && variacao.tipo === 'alta') {
-        contagem += 1;
-      }
-    }
-    return contagem;
-  }, [produtosAgrupados]);
+  // CONCEITO: useMemo com funções puras de src/utils/analises.js — mantém cálculos
+  // financeiros e séries de gráfico desacoplados da renderização.
+  const metricasPainel = useMemo(
+    () => calcularMetricasPainel(compras, produtosAgrupados, dataAtualISO),
+    [compras, dataAtualISO, produtosAgrupados]
+  );
+
+  const insights = useMemo(
+    () => gerarInsightsEmLinguagemClara(compras, produtosAgrupados, dataAtualISO),
+    [compras, dataAtualISO, produtosAgrupados]
+  );
+
+  const serieGastosMensais = useMemo(
+    () => construirSerieGastosMensais(compras, anoGrafico),
+    [anoGrafico, compras]
+  );
+
+  const totalProdutosEmAlta = metricasPainel.produtosEmAlta;
 
   const totalAltas = useMemo(
     () => notificacoesComparacao.filter((item) => item.direcao === 'alta').length,
@@ -84,7 +109,49 @@ export function CompararScreen({ navigation }) {
     return notificacoesComparacao.filter((item) => item.direcao === filtroTipo);
   }, [filtroTipo, notificacoesComparacao]);
 
+  const abrirHistoricoPorPeriodo = useCallback(
+    (prefixoMes) => {
+      toqueLeve();
+      navigation.navigate('Historico', {
+        prefixoMes,
+        filtradoEm: Date.now(),
+      });
+    },
+    [navigation]
+  );
+
+  const abrirInsight = useCallback(
+    (insight) => {
+      if (!insight?.acao?.tela) {
+        return;
+      }
+      toqueLeve();
+      navigation.navigate(insight.acao.tela, insight.acao.params || {});
+    },
+    [navigation]
+  );
+
+  const compartilharRelatorioMensal = useCallback(async () => {
+    try {
+      toqueLeve();
+      const texto = gerarRelatorioMensalTexto(compras, produtosAgrupados, dataAtualISO);
+      const resultado = await Share.share({
+        title: `Relatório ${metricasPainel.rotuloMes} — Compras Fácil`,
+        message: texto,
+      });
+      if (resultado.action === Share.sharedAction) {
+        feedbackSucesso();
+      }
+    } catch {
+      Alert.alert(
+        'Não foi possível compartilhar',
+        'Tente novamente em instantes para exportar o relatório mensal.'
+      );
+    }
+  }, [compras, dataAtualISO, metricasPainel.rotuloMes, produtosAgrupados]);
+
   function abrirNotificacao(notificacao) {
+    toqueLeve();
     if (notificacao.categoria === 'produto' && notificacao.chaveProduto) {
       navigation.navigate('DetalheProduto', {
         chaveProduto: notificacao.chaveProduto,
@@ -93,13 +160,16 @@ export function CompararScreen({ navigation }) {
       return;
     }
 
-    navigation.navigate('Historico');
+    navigation.navigate('Historico', {
+      prefixoMes: notificacao.mesAtual || dataAtualISO.slice(0, 7),
+      filtradoEm: Date.now(),
+    });
   }
 
   const iconeNuvem =
     statusNuvem === 'conectado'
-      ? 'cloud-done-outline'
-      : 'cloud-offline-outline';
+      ? ICONES_DOMINIO.nuvemConectado
+      : ICONES_DOMINIO.nuvemOffline;
 
   const corIconeNuvem =
     statusNuvem === 'conectado'
@@ -110,9 +180,8 @@ export function CompararScreen({ navigation }) {
 
   if (carregando) {
     return (
-      <SafeAreaView style={styles.centralizado} edges={['left', 'right']}>
-        <ActivityIndicator size="large" color={cores.primaria} />
-        <Text style={styles.textoCarregando}>Carregando suas compras...</Text>
+      <SafeAreaView style={styles.container} edges={['left', 'right']}>
+        <EsqueletoCarregando quantidade={4} mostrarGradeResumo />
       </SafeAreaView>
     );
   }
@@ -149,29 +218,8 @@ export function CompararScreen({ navigation }) {
           {mensagemNuvem}
         </Text>
         {statusNuvem !== 'local' ? (
-          <Ionicons name="refresh-outline" size={15} color={cores.primaria} />
+          <Ionicons name={ICONES_DOMINIO.atualizar} size={15} color={cores.primaria} />
         ) : null}
-      </Pressable>
-
-      <Pressable
-        onPress={() => navigation.navigate('LeitorCodigo', { modoInicial: 'produto' })}
-        accessibilityRole="button"
-        accessibilityLabel="Reconhecer produto em destaque pela câmera para comparar preços"
-        style={({ pressed }) => [
-          styles.botaoCameraRapida,
-          pressed && styles.barraPressionada,
-        ]}
-      >
-        <View style={styles.iconeCameraRapida}>
-          <Ionicons name="scan-outline" size={22} color={cores.verdeNoite} />
-        </View>
-        <View style={styles.blocoTextoCameraRapida}>
-          <Text style={styles.tituloCameraRapida}>Escanear produto</Text>
-          <Text style={styles.subtituloCameraRapida}>
-            Aponte a câmera para o código ou embalagem
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={18} color={cores.amareloOferta} />
       </Pressable>
 
       <ResumoOrcamento
@@ -179,110 +227,139 @@ export function CompararScreen({ navigation }) {
         totalProdutosEmAlta={totalProdutosEmAlta}
         mesReferenciaISO={dataAtualISO}
         anoReferencia={anoAtual}
+        aoAbrirMes={abrirHistoricoPorPeriodo}
+        aoAbrirAno={abrirHistoricoPorPeriodo}
       />
+
+      {/* Grade de cartões analíticos do painel inicial */}
+      <View style={styles.gradeAnalises}>
+        <View style={styles.linhaAnalises}>
+          <CartaoResumo
+            titulo="Economia estimada"
+            valor={formatarReais(metricasPainel.economiaEstimada)}
+            detalhe={
+              metricasPainel.comprasComDiferenca > 0
+                ? 'Diferença vs. menor preço base'
+                : 'Compare 2+ preços por produto'
+            }
+            icone={ICONES_DOMINIO.queda}
+            variante="economia"
+            estilo={styles.cartaoMetade}
+          />
+          <CartaoResumo
+            titulo="Melhores preços"
+            valor={String(metricasPainel.produtosComMelhorPreco)}
+            detalhe={
+              metricasPainel.produtosComparados > 0
+                ? `${metricasPainel.produtosComparados} com histórico comparável`
+                : 'Produtos monitorados'
+            }
+            icone={ICONES_DOMINIO.melhorPreco}
+            variante="melhorPreco"
+            aoPressionar={() => abrirHistoricoPorPeriodo(`${anoAtual}-todos`)}
+            estilo={styles.cartaoMetade}
+          />
+        </View>
+
+        <View style={styles.linhaAnalises}>
+          <CartaoResumo
+            titulo="Produtos em alta"
+            valor={String(metricasPainel.produtosEmAlta)}
+            detalhe={
+              metricasPainel.produtosEmAlta > 0
+                ? 'Toque para filtrar alertas'
+                : 'Nenhuma alta recente'
+            }
+            icone={ICONES_DOMINIO.alta}
+            variante={metricasPainel.produtosEmAlta > 0 ? 'alta' : 'neutro'}
+            aoPressionar={
+              totalAltas > 0
+                ? () => {
+                    toqueLeve();
+                    setFiltroTipo('alta');
+                  }
+                : undefined
+            }
+            estilo={styles.cartaoMetade}
+          />
+          <CartaoResumo
+            titulo="Relatório do mês"
+            valor={metricasPainel.rotuloMes.split('/')[0].slice(0, 3) + '/' + String(anoAtual).slice(-2)}
+            detalhe="Compartilhar resumo em texto"
+            icone={ICONES_DOMINIO.compartilhar}
+            variante="neutro"
+            aoPressionar={compartilharRelatorioMensal}
+            accessibilityLabel={`Compartilhar relatório mensal de ${metricasPainel.rotuloMes}`}
+            estilo={styles.cartaoMetade}
+          />
+        </View>
+      </View>
+
+      <View style={styles.espacoBloco}>
+        <PainelInsights insights={insights} aoPressionarInsight={abrirInsight} />
+      </View>
+
+      <View style={styles.espacoBloco}>
+        <GraficoBarras
+          ano={serieGastosMensais.ano}
+          barras={serieGastosMensais.barras}
+          maiorValor={serieGastosMensais.maiorValor}
+          totalAno={serieGastosMensais.totalAno}
+          prefixoMesAtual={metricasPainel.prefixoMes}
+          aoMudarAno={setAnoGrafico}
+          aoSelecionarMes={abrirHistoricoPorPeriodo}
+        />
+      </View>
 
       {/* Cabeçalho da área de notificações comparativas mensais com botão de limpar */}
       <View style={styles.blocoCabecalhoNotificacoes}>
-        <View style={styles.linhaTituloNotificacoes}>
-          <View style={styles.tituloComBadge}>
-            <Ionicons name="notifications-outline" size={18} color={cores.primaria} />
-            <Text style={styles.tituloSecaoNotificacoes}>
-              Alterações de valores
-            </Text>
-            {notificacoesComparacao.length > 0 ? (
-              <View style={styles.badgeContador}>
-                <Text style={styles.textoBadgeContador}>
-                  {notificacoesComparacao.length}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-
-          {notificacoesComparacao.length > 0 ? (
-            <Pressable
-              onPress={limparNotificacoesComparacao}
-              accessibilityRole="button"
-              accessibilityLabel="Limpar todas as notificações comparativas de valores"
-              style={({ pressed }) => [
-                styles.botaoLimparNotificacoes,
-                pressed && styles.barraPressionada,
-              ]}
-            >
-              <Ionicons name="trash-outline" size={14} color={cores.erro} />
-              <Text style={styles.textoBotaoLimpar}>Limpar</Text>
-            </Pressable>
-          ) : null}
-        </View>
-
-        <Text style={styles.subtituloSecaoNotificacoes}>
-          Notificações comparativas a cada mês (altas e quedas de preços)
-        </Text>
+        <CabecalhoSecao
+          titulo="Alterações de valores"
+          subtitulo="Notificações comparativas a cada mês (altas e quedas de preços)"
+          icone={ICONES_DOMINIO.alertasContorno}
+          contador={notificacoesComparacao.length}
+          acaoDireita={
+            notificacoesComparacao.length > 0 ? (
+              <Pressable
+                onPress={() => {
+                  toqueLeve();
+                  limparNotificacoesComparacao();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Limpar todas as notificações comparativas de valores"
+                style={({ pressed }) => [
+                  styles.botaoLimparNotificacoes,
+                  pressed && styles.barraPressionada,
+                ]}
+              >
+                <Ionicons name={ICONES_DOMINIO.excluir} size={14} color={status.alta.texto} />
+                <Text style={styles.textoBotaoLimpar}>Limpar</Text>
+              </Pressable>
+            ) : null
+          }
+        />
 
         {notificacoesComparacao.length > 0 ? (
           <View style={styles.linhaFiltros}>
-            <Pressable
-              onPress={() => setFiltroTipo('todas')}
-              accessibilityRole="button"
-              accessibilityState={{ selected: filtroTipo === 'todas' }}
-              style={[styles.chipFiltro, filtroTipo === 'todas' && styles.chipFiltroAtivo]}
-            >
-              <Text
-                style={[
-                  styles.textoChipFiltro,
-                  filtroTipo === 'todas' && styles.textoChipFiltroAtivo,
-                ]}
-              >
-                Todas ({notificacoesComparacao.length})
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setFiltroTipo('alta')}
-              accessibilityRole="button"
-              accessibilityState={{ selected: filtroTipo === 'alta' }}
-              style={[
-                styles.chipFiltro,
-                filtroTipo === 'alta' && styles.chipFiltroAltaAtivo,
-              ]}
-            >
-              <Ionicons
-                name="trending-up"
-                size={13}
-                color={filtroTipo === 'alta' ? cores.textoClaro : cores.erro}
-              />
-              <Text
-                style={[
-                  styles.textoChipFiltro,
-                  filtroTipo === 'alta' && styles.textoChipFiltroAtivo,
-                ]}
-              >
-                Altas ({totalAltas})
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setFiltroTipo('queda')}
-              accessibilityRole="button"
-              accessibilityState={{ selected: filtroTipo === 'queda' }}
-              style={[
-                styles.chipFiltro,
-                filtroTipo === 'queda' && styles.chipFiltroQuedaAtivo,
-              ]}
-            >
-              <Ionicons
-                name="trending-down"
-                size={13}
-                color={filtroTipo === 'queda' ? cores.textoClaro : cores.sucesso}
-              />
-              <Text
-                style={[
-                  styles.textoChipFiltro,
-                  filtroTipo === 'queda' && styles.textoChipFiltroAtivo,
-                ]}
-              >
-                Quedas ({totalQuedas})
-              </Text>
-            </Pressable>
+            <ChipFiltro
+              rotulo={`Todas (${notificacoesComparacao.length})`}
+              ativo={filtroTipo === 'todas'}
+              aoPressionar={() => setFiltroTipo('todas')}
+            />
+            <ChipFiltro
+              rotulo={`Altas (${totalAltas})`}
+              ativo={filtroTipo === 'alta'}
+              variante="alta"
+              icone={ICONES_DOMINIO.alta}
+              aoPressionar={() => setFiltroTipo('alta')}
+            />
+            <ChipFiltro
+              rotulo={`Quedas (${totalQuedas})`}
+              ativo={filtroTipo === 'queda'}
+              variante="economia"
+              icone={ICONES_DOMINIO.queda}
+              aoPressionar={() => setFiltroTipo('queda')}
+            />
           </View>
         ) : null}
       </View>
@@ -325,28 +402,13 @@ export function CompararScreen({ navigation }) {
                 </Text>
 
                 <View style={styles.linkDetalhe}>
-                  <View
-                    style={[
-                      styles.seloVariacao,
-                      ehAlta ? styles.seloVariacaoAlta : styles.seloVariacaoQueda,
-                    ]}
-                  >
-                    <Ionicons
-                      name={ehAlta ? 'trending-up' : 'trending-down'}
-                      size={12}
-                      color={ehAlta ? cores.erro : cores.sucesso}
-                    />
-                    <Text
-                      style={[
-                        styles.textoSeloVariacao,
-                        ehAlta ? styles.textoAlta : styles.textoQueda,
-                      ]}
-                    >
-                      {ehAlta ? 'Acima' : 'Abaixo'}
-                    </Text>
-                  </View>
+                  <Selo
+                    texto={ehAlta ? 'Acima' : 'Abaixo'}
+                    variante={ehAlta ? 'alta' : 'economia'}
+                    icone={ehAlta ? ICONES_DOMINIO.alta : ICONES_DOMINIO.queda}
+                  />
 
-                  <Ionicons name="chevron-forward" size={16} color={cores.inativo} />
+                  <Ionicons name={ICONES_DOMINIO.avancar} size={16} color={cores.inativo} />
                 </View>
               </View>
             </Pressable>
@@ -356,7 +418,7 @@ export function CompararScreen({ navigation }) {
           filtroTipo !== 'todas' && notificacoesComparacao.length > 0 ? (
             <View style={styles.caixaVazioCompacta}>
               <EstadoVazio
-                icone="filter-outline"
+                icone={ICONES_DOMINIO.filtro}
                 titulo={
                   filtroTipo === 'alta'
                     ? 'Nenhuma alta de preço notificada'
@@ -370,7 +432,7 @@ export function CompararScreen({ navigation }) {
           ) : existemNotificacoesLimpas ? (
             <View style={styles.caixaVazioCompacta}>
               <EstadoVazio
-                icone="checkmark-done-circle-outline"
+                icone={ICONES_DOMINIO.confirmado}
                 titulo="Notificações comparativas limpas"
                 mensagem="Novas alterações de preços entre compras ou meses aparecerão aqui automaticamente."
                 textoBotao="Mostrar notificações anteriores"
@@ -380,7 +442,7 @@ export function CompararScreen({ navigation }) {
           ) : (
             <View style={styles.caixaVazioCompacta}>
               <EstadoVazio
-                icone="notifications-off-outline"
+                icone={ICONES_DOMINIO.alertasVazio}
                 titulo="Nenhuma alteração de valor ainda"
                 mensagem="Registre novas compras de produtos ou em meses diferentes para receber notificações comparativas de altas e quedas de preços."
                 textoBotao="Registrar compra"
@@ -417,6 +479,20 @@ const styles = StyleSheet.create({
   },
   cabecalhoContainer: {
     marginBottom: espacamentos.xs,
+  },
+  gradeAnalises: {
+    gap: espacamentos.sm,
+    marginBottom: espacamentos.sm,
+  },
+  linhaAnalises: {
+    flexDirection: 'row',
+    gap: espacamentos.sm,
+  },
+  cartaoMetade: {
+    flex: 1,
+  },
+  espacoBloco: {
+    marginBottom: espacamentos.sm,
   },
   pilulaNuvem: {
     minHeight: 34,
@@ -458,41 +534,6 @@ const styles = StyleSheet.create({
     color: cores.erro,
     fontSize: tipografia.pequeno,
     fontWeight: '600',
-  },
-  botaoCameraRapida: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: espacamentos.md,
-    backgroundColor: cores.primaria,
-    borderRadius: bordas.grande,
-    paddingHorizontal: espacamentos.md,
-    paddingVertical: espacamentos.md,
-    marginBottom: espacamentos.sm,
-    minHeight: 64,
-    ...sombras.flutuante,
-  },
-  iconeCameraRapida: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: cores.amareloOferta,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  blocoTextoCameraRapida: {
-    flex: 1,
-  },
-  tituloCameraRapida: {
-    fontSize: tipografia.corpo,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-    color: cores.textoClaro,
-  },
-  subtituloCameraRapida: {
-    fontSize: 12,
-    color: cores.hortela,
-    marginTop: 2,
-    fontWeight: '500',
   },
   blocoCabecalhoNotificacoes: {
     backgroundColor: cores.superficie,

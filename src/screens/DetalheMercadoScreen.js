@@ -8,6 +8,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  FlatList,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -20,9 +21,12 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { CabecalhoSecao } from '../components/CabecalhoSecao';
 import { CampoTexto } from '../components/CampoTexto';
 import { EstadoVazio } from '../components/EstadoVazio';
+import { RankingMercados } from '../components/RankingMercados';
 import { useCompras } from '../context/ComprasContext';
+import { ICONES_DOMINIO } from '../navigation/icones';
 import {
   bordas,
   cores,
@@ -31,6 +35,8 @@ import {
   TAMANHO_MINIMO_TOQUE,
   tipografia,
 } from '../theme';
+import { calcularRankingMercadosMaisBaratos } from '../utils/analises';
+import { feedbackSucesso, toqueLeve } from '../utils/haptics';
 import {
   converterNumeroDecimal,
   formatarDataBR,
@@ -40,7 +46,7 @@ import {
 
 export function DetalheMercadoScreen({ route, navigation }) {
   const mercadoId = route?.params?.mercadoId;
-  const { compras, buscarMercadoPorId, atualizarMercado } = useCompras();
+  const { compras, produtosAgrupados, buscarMercadoPorId, atualizarMercado } = useCompras();
 
   const mercado = useMemo(
     () => buscarMercadoPorId(mercadoId),
@@ -77,6 +83,11 @@ export function DetalheMercadoScreen({ route, navigation }) {
   const totalGastoNoMercado = useMemo(
     () => comprasNoMercado.reduce((soma, item) => soma + (Number(item.preco) || 0), 0),
     [comprasNoMercado]
+  );
+
+  const rankingMercados = useMemo(
+    () => calcularRankingMercadosMaisBaratos(compras, produtosAgrupados),
+    [compras, produtosAgrupados]
   );
 
   function abrirEdicao() {
@@ -135,6 +146,8 @@ export function DetalheMercadoScreen({ route, navigation }) {
         longitude: Number.isFinite(lngNumero) ? lngNumero : mercado.longitude || 0,
       });
       setModalEdicaoVisivel(false);
+      feedbackSucesso();
+      Alert.alert('Mercado atualizado', 'As informações do mercado foram salvas com sucesso.');
     } catch (erro) {
       Alert.alert(
         'Erro ao salvar',
@@ -205,140 +218,165 @@ export function DetalheMercadoScreen({ route, navigation }) {
     );
   }
 
-  return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.conteudo}>
-        <View style={styles.cartao}>
-          <View style={styles.topoCartao}>
-            <View style={styles.iconeMercado}>
-              <Ionicons name="storefront" size={24} color={cores.primaria} />
-            </View>
-            <View style={styles.blocoTitulo}>
-              <Text style={styles.nome}>{mercado.nome}</Text>
-              <View style={styles.linhaBadges}>
-                <View style={styles.seloBairro}>
-                  <Ionicons name="location-outline" size={12} color={cores.primariaEscura} />
-                  <Text style={styles.textoBairro}>{mercado.bairro}</Text>
+  const cabecalhoListaMercado = (
+    <View style={styles.cabecalhoMercadoContainer}>
+      <View style={styles.cartao}>
+        <View style={styles.topoCartao}>
+          <View style={styles.iconeMercado}>
+            <Ionicons name={ICONES_DOMINIO.mercados} size={24} color={cores.primaria} />
+          </View>
+          <View style={styles.blocoTitulo}>
+            <Text style={styles.nome}>{mercado.nome}</Text>
+            <View style={styles.linhaBadges}>
+              <View style={styles.seloBairro}>
+                <Ionicons name="location-outline" size={12} color={cores.primariaEscura} />
+                <Text style={styles.textoBairro}>{mercado.bairro}</Text>
+              </View>
+              {mercado.rede ? (
+                <View style={styles.seloRede}>
+                  <Text style={styles.textoRede}>{mercado.rede}</Text>
                 </View>
-                {mercado.rede ? (
-                  <View style={styles.seloRede}>
-                    <Text style={styles.textoRede}>{mercado.rede}</Text>
-                  </View>
-                ) : null}
-              </View>
+              ) : null}
+            </View>
+          </View>
+        </View>
+
+        <View style={styles.blocoDetalhes}>
+          <View style={styles.linhaDetalhe}>
+            <Ionicons name="map-outline" size={18} color={cores.textoSecundario} />
+            <View style={styles.textoDetalheColuna}>
+              <Text style={styles.rotuloDetalhe}>Endereço</Text>
+              <Text style={styles.valorDetalhe}>{mercado.endereco || 'Não informado'}</Text>
             </View>
           </View>
 
-          <View style={styles.blocoDetalhes}>
-            <View style={styles.linhaDetalhe}>
-              <Ionicons name="map-outline" size={18} color={cores.textoSecundario} />
-              <View style={styles.textoDetalheColuna}>
-                <Text style={styles.rotuloDetalhe}>Endereço</Text>
-                <Text style={styles.valorDetalhe}>{mercado.endereco || 'Não informado'}</Text>
-              </View>
-            </View>
-
-            <View style={styles.linhaDetalhe}>
-              <Ionicons name="time-outline" size={18} color={cores.textoSecundario} />
-              <View style={styles.textoDetalheColuna}>
-                <Text style={styles.rotuloDetalhe}>Horário de funcionamento</Text>
-                <Text style={styles.valorDetalhe}>{mercado.horario || 'Não informado'}</Text>
-              </View>
-            </View>
-
-            <View style={styles.linhaDetalhe}>
-              <Ionicons name="call-outline" size={18} color={cores.textoSecundario} />
-              <View style={styles.textoDetalheColuna}>
-                <Text style={styles.rotuloDetalhe}>Telefone</Text>
-                {mercado.telefone ? (
-                  <Pressable onPress={ligarParaMercado} accessibilityRole="button">
-                    <Text style={styles.valorTelefone}>{mercado.telefone}</Text>
-                  </Pressable>
-                ) : (
-                  <Text style={styles.valorDetalhe}>Não informado</Text>
-                )}
-              </View>
+          <View style={styles.linhaDetalhe}>
+            <Ionicons name="time-outline" size={18} color={cores.textoSecundario} />
+            <View style={styles.textoDetalheColuna}>
+              <Text style={styles.rotuloDetalhe}>Horário de funcionamento</Text>
+              <Text style={styles.valorDetalhe}>{mercado.horario || 'Não informado'}</Text>
             </View>
           </View>
 
-          <View style={styles.linhaAcoesPrincipais}>
-            <Pressable
-              onPress={abrirComoChegar}
-              accessibilityRole="button"
-              accessibilityLabel={`Como chegar em ${mercado.nome}`}
-              style={({ pressed }) => [styles.botaoMapa, pressed && styles.pressionado]}
-            >
-              <Ionicons name="navigate-outline" size={18} color={cores.textoClaro} />
-              <Text style={styles.textoBotaoMapa}>Como chegar</Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() =>
-                navigation.navigate('AbasPrincipais', {
-                  screen: 'Registrar',
-                  params: { mercadoInicial: mercado.nome },
-                })
-              }
-              accessibilityRole="button"
-              accessibilityLabel={`Usar ${mercado.nome} no registro de compra`}
-              style={({ pressed }) => [styles.botaoRegistrar, pressed && styles.pressionado]}
-            >
-              <Ionicons name="add-circle-outline" size={18} color={cores.primariaEscura} />
-              <Text style={styles.textoBotaoRegistrar}>Usar no registro</Text>
-            </Pressable>
+          <View style={styles.linhaDetalhe}>
+            <Ionicons name="call-outline" size={18} color={cores.textoSecundario} />
+            <View style={styles.textoDetalheColuna}>
+              <Text style={styles.rotuloDetalhe}>Telefone</Text>
+              {mercado.telefone ? (
+                <Pressable onPress={ligarParaMercado} accessibilityRole="button">
+                  <Text style={styles.valorTelefone}>{mercado.telefone}</Text>
+                </Pressable>
+              ) : (
+                <Text style={styles.valorDetalhe}>Não informado</Text>
+              )}
+            </View>
           </View>
+        </View>
+
+        <View style={styles.linhaAcoesPrincipais}>
+          <Pressable
+            onPress={() => {
+              toqueLeve();
+              abrirComoChegar();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Como chegar em ${mercado.nome}`}
+            style={({ pressed }) => [styles.botaoMapa, pressed && styles.pressionado]}
+          >
+            <Ionicons name={ICONES_DOMINIO.mapa} size={18} color={cores.textoClaro} />
+            <Text style={styles.textoBotaoMapa}>Como chegar</Text>
+          </Pressable>
 
           <Pressable
-            onPress={abrirEdicao}
+            onPress={() => {
+              toqueLeve();
+              navigation.navigate('AbasPrincipais', {
+                screen: 'Registrar',
+                params: { mercadoInicial: mercado.nome },
+              });
+            }}
             accessibilityRole="button"
-            accessibilityLabel={`Editar informações de ${mercado.nome}`}
-            style={({ pressed }) => [styles.botaoEditar, pressed && styles.pressionado]}
+            accessibilityLabel={`Usar ${mercado.nome} no registro de compra`}
+            style={({ pressed }) => [styles.botaoRegistrar, pressed && styles.pressionado]}
           >
-            <Ionicons name="create-outline" size={18} color={cores.primaria} />
-            <Text style={styles.textoBotaoEditar}>Editar mercado</Text>
+            <Ionicons name={ICONES_DOMINIO.registrarContorno} size={18} color={cores.primariaEscura} />
+            <Text style={styles.textoBotaoRegistrar}>Usar no registro</Text>
           </Pressable>
         </View>
 
-        <View style={styles.cartaoHistorico}>
-          <View style={styles.cabecalhoHistorico}>
-            <Text style={styles.tituloHistorico}>
-              Compras neste mercado ({comprasNoMercado.length})
-            </Text>
-            {comprasNoMercado.length > 0 ? (
-              <Text style={styles.totalHistorico}>{formatarReais(totalGastoNoMercado)}</Text>
-            ) : null}
-          </View>
+        <Pressable
+          onPress={abrirEdicao}
+          accessibilityRole="button"
+          accessibilityLabel={`Editar informações de ${mercado.nome}`}
+          style={({ pressed }) => [styles.botaoEditar, pressed && styles.pressionado]}
+        >
+          <Ionicons name={ICONES_DOMINIO.editar} size={18} color={cores.primaria} />
+          <Text style={styles.textoBotaoEditar}>Editar mercado</Text>
+        </Pressable>
+      </View>
 
-          {comprasNoMercado.length === 0 ? (
+      <RankingMercados
+        ranking={rankingMercados}
+        nomeMercadoDestaque={mercado.nome}
+      />
+
+      <View style={styles.cartaoHistoricoTopo}>
+        <CabecalhoSecao
+          titulo="Compras neste mercado"
+          icone={ICONES_DOMINIO.historicoContorno}
+          contador={comprasNoMercado.length}
+          acaoDireita={
+            comprasNoMercado.length > 0 ? (
+              <Text style={styles.totalHistorico}>{formatarReais(totalGastoNoMercado)}</Text>
+            ) : null
+          }
+        />
+      </View>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      {/* CONCEITO: FlatList no lugar de ScrollView+map para suportar históricos longos de compras */}
+      <FlatList
+        data={comprasNoMercado}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={cabecalhoListaMercado}
+        contentContainerStyle={styles.conteudo}
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item }) => (
+          <Pressable
+            onPress={() => {
+              toqueLeve();
+              navigation.navigate('DetalheProduto', {
+                chaveProduto: gerarChaveProduto(item),
+              });
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`Ver detalhes de ${item.nome}, valor ${formatarReais(item.preco)}`}
+            style={({ pressed }) => [styles.itemCompraCard, pressed && styles.pressionado]}
+          >
+            <View style={styles.infoCompra}>
+              <Text style={styles.nomeCompra} numberOfLines={1}>
+                {item.nome}
+              </Text>
+              <Text style={styles.dataCompra}>{formatarDataBR(item.data)}</Text>
+            </View>
+            <View style={styles.valorComSeta}>
+              <Text style={styles.valorCompra}>{formatarReais(item.preco)}</Text>
+              <Ionicons name={ICONES_DOMINIO.avancar} size={16} color={cores.inativo} />
+            </View>
+          </Pressable>
+        )}
+        ListEmptyComponent={
+          <View style={styles.cartaoHistoricoVazio}>
             <Text style={styles.textoVazioHistorico}>
               Nenhuma compra registrada neste mercado ainda. Toque em "Usar no registro" para
               cadastrar.
             </Text>
-          ) : (
-            comprasNoMercado.slice(0, 8).map((item) => (
-              <Pressable
-                key={item.id}
-                onPress={() =>
-                  navigation.navigate('DetalheProduto', {
-                    chaveProduto: gerarChaveProduto(item),
-                  })
-                }
-                accessibilityRole="button"
-                accessibilityLabel={`Ver detalhes de ${item.nome}`}
-                style={({ pressed }) => [styles.itemCompra, pressed && styles.pressionado]}
-              >
-                <View style={styles.infoCompra}>
-                  <Text style={styles.nomeCompra} numberOfLines={1}>
-                    {item.nome}
-                  </Text>
-                  <Text style={styles.dataCompra}>{formatarDataBR(item.data)}</Text>
-                </View>
-                <Text style={styles.valorCompra}>{formatarReais(item.preco)}</Text>
-              </Pressable>
-            ))
-          )}
-        </View>
-      </ScrollView>
+          </View>
+        }
+      />
 
       <Modal
         visible={modalEdicaoVisivel}
@@ -612,6 +650,46 @@ const styles = StyleSheet.create({
     color: cores.primaria,
     fontWeight: '700',
     fontSize: tipografia.pequeno,
+  },
+  cabecalhoMercadoContainer: {
+    gap: espacamentos.md,
+    marginBottom: espacamentos.xs,
+  },
+  cartaoHistoricoTopo: {
+    backgroundColor: cores.superficie,
+    borderRadius: bordas.grande,
+    paddingHorizontal: espacamentos.md,
+    paddingVertical: espacamentos.md,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    ...sombras.cartao,
+  },
+  cartaoHistoricoVazio: {
+    backgroundColor: cores.superficie,
+    borderRadius: bordas.grande,
+    padding: espacamentos.lg,
+    borderWidth: 1,
+    borderColor: cores.borda,
+  },
+  itemCompraCard: {
+    minHeight: TAMANHO_MINIMO_TOQUE,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: cores.superficie,
+    borderRadius: bordas.media,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    paddingHorizontal: espacamentos.md,
+    paddingVertical: espacamentos.sm + 2,
+    marginBottom: espacamentos.xs + 2,
+    gap: espacamentos.sm,
+    ...sombras.cartao,
+  },
+  valorComSeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   cartaoHistorico: {
     backgroundColor: cores.superficie,

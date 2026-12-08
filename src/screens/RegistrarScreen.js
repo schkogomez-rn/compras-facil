@@ -43,6 +43,7 @@ import {
   tipografia,
 } from '../theme';
 import { avaliarVariacaoNovaCompra } from '../utils/alertasOrcamento';
+import { feedbackSucesso } from '../utils/haptics';
 import {
   calcularPrecoBase,
   converterNumeroDecimal,
@@ -584,14 +585,15 @@ export function RegistrarScreen({ navigation, route }) {
       const chaveSalva = gerarChaveProduto(compraSalva);
 
       limparFormulario();
+      feedbackSucesso();
 
       const mensagemSucesso = alertaVariacao
-        ? `Compra registrada e lista de compras atualizada!\n\n${alertaVariacao}`
-        : 'Compra registrada com sucesso! Sua lista de compras e catálogo de cadastrados foram atualizados.';
+        ? `Compra registrada e histórico atualizado!\n\n${alertaVariacao}`
+        : 'Compra registrada com sucesso! Seu histórico e catálogo de cadastrados foram atualizados.';
 
       Alert.alert('Compra salva', mensagemSucesso, [
         {
-          text: 'Ver lista de compras',
+          text: 'Ver histórico',
           onPress: () => navigation.navigate('Historico'),
         },
         {

@@ -26,6 +26,7 @@ import {
   bordas,
   cores,
   espacamentos,
+  estilosTipografia,
   sombras,
   TAMANHO_MINIMO_TOQUE,
   tipografia,
@@ -478,8 +479,8 @@ const styles = StyleSheet.create({
     borderColor: cores.borda,
   },
   chipMesComItens: {
-    backgroundColor: '#F3FBF7',
-    borderColor: '#BFE4D3',
+    backgroundColor: cores.primariaClara,
+    borderColor: cores.sucessoBorda,
   },
   chipMesAtivo: {
     backgroundColor: cores.primaria,
@@ -501,26 +502,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: bordas.pilula,
-    backgroundColor: cores.bordaSuave,
+    backgroundColor: cores.superficieQuente,
     alignItems: 'center',
     justifyContent: 'center',
   },
   badgeQtdMesComItens: {
-    backgroundColor: cores.primariaClara,
+    backgroundColor: cores.hortela,
   },
   badgeQtdMesAtivo: {
-    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+    backgroundColor: cores.amareloOferta,
   },
   textoBadgeQtdMes: {
     fontSize: 10,
     fontWeight: '800',
     color: cores.textoSecundario,
+    fontVariant: ['tabular-nums'],
   },
   textoBadgeQtdMesComItens: {
     color: cores.primariaEscura,
   },
   textoBadgeQtdMesAtivo: {
-    color: cores.textoClaro,
+    color: cores.verdeNoite,
   },
   gradeResumo: {
     flexDirection: 'row',
@@ -543,14 +545,14 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
   },
   valorMetrica: {
-    fontSize: tipografia.corpo,
-    fontWeight: '800',
+    fontSize: tipografia.subtitulo,
+    ...estilosTipografia.preco,
     color: cores.texto,
     marginTop: 2,
   },
   valorMetricaDestaque: {
-    fontSize: tipografia.corpo,
-    fontWeight: '800',
+    fontSize: tipografia.subtitulo,
+    ...estilosTipografia.preco,
     color: cores.primaria,
     marginTop: 2,
   },
@@ -593,7 +595,7 @@ const styles = StyleSheet.create({
     backgroundColor: cores.superficie,
     borderRadius: bordas.grande,
     borderWidth: 1,
-    borderColor: cores.bordaSuave,
+    borderColor: cores.borda,
     overflow: 'hidden',
     ...sombras.cartao,
   },
@@ -643,7 +645,7 @@ const styles = StyleSheet.create({
   },
   valorItem: {
     fontSize: tipografia.corpo,
-    fontWeight: '800',
+    ...estilosTipografia.preco,
     color: cores.primaria,
   },
   botaoPressionado: {

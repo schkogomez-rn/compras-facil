@@ -27,8 +27,21 @@ import { CatalogoCodigoBarrasModal } from '../components/CatalogoCodigoBarrasMod
 import { SeletorMercadoModal } from '../components/SeletorMercadoModal';
 import { useCompras } from '../context/ComprasContext';
 import { buscarProdutoPorCodigoBarras } from '../services/openFoodFacts';
-import { extrairQuantidadeUnidadeDeTexto } from '../services/reconhecimentoProduto';
-import { bordas, cores, espacamentos, TAMANHO_MINIMO_TOQUE, tipografia } from '../theme';
+import {
+  encontrarProdutoNoCatalogo,
+  encontrarProdutosSemelhantesNoCatalogo,
+  extrairQuantidadeUnidadeDeTexto,
+  mesclarDadosComProdutoSemelhante,
+} from '../services/reconhecimentoProduto';
+import {
+  bordas,
+  cores,
+  espacamentos,
+  estilosTipografia,
+  sombras,
+  TAMANHO_MINIMO_TOQUE,
+  tipografia,
+} from '../theme';
 import { avaliarVariacaoNovaCompra } from '../utils/alertasOrcamento';
 import {
   calcularPrecoBase,
@@ -78,8 +91,13 @@ export function RegistrarScreen({ navigation, route }) {
   const produtoParaAtualizar = route?.params?.produtoParaAtualizar;
   const atualizadoEmParam = route?.params?.atualizadoEm;
 
-  function preencherComProdutoCatalogo(produtoCatalogo) {
-    setCodigoBarras(produtoCatalogo.codigoBarras || '');
+  function preencherComProdutoCatalogo(produtoCatalogo, opcoes = {}) {
+    const eanAtualLimpo = codigoBarras.replace(/\D/g, '');
+    const eanFinal =
+      produtoCatalogo.codigoBarras ||
+      (opcoes.preservarCodigoBarras && eanAtualLimpo.length >= 8 ? eanAtualLimpo : '');
+
+    setCodigoBarras(eanFinal);
     setNome(produtoCatalogo.nome || '');
     setMarca(produtoCatalogo.marca || '');
     if (produtoCatalogo.ultimoMercado) {
@@ -92,9 +110,10 @@ export function RegistrarScreen({ navigation, route }) {
     setStatusConsulta({
       tipo: 'sucesso',
       mensagem:
-        produtoCatalogo.origem === 'supabase'
-          ? 'Produto carregado dos seus cadastrados no Supabase. Informe o novo preço para atualizar o histórico!'
-          : 'Produto carregado dos seus cadastrados (histórico). Informe o novo preço para atualizar!',
+        opcoes.mensagemPersonalizada ||
+        (produtoCatalogo.origem === 'supabase'
+          ? 'Produto carregado dos seus cadastrados no Supabase. Informe o novo preço para atualizar!'
+          : 'Campos preenchidos com o produto semelhante já cadastrado. Informe o novo preço para atualizar!'),
     });
   }
 
@@ -114,30 +133,32 @@ export function RegistrarScreen({ navigation, route }) {
 
     const chaveAlvo =
       produtoReconhecido.chave || gerarChaveProduto(produtoReconhecido);
-    const cadastradoExistente = buscarCadastradoPorChave(chaveAlvo);
+    const cadastradoExistente =
+      buscarCadastradoPorChave(chaveAlvo) ||
+      encontrarProdutoNoCatalogo(produtoReconhecido, produtosCadastrados);
 
-    setCodigoBarras(produtoReconhecido.codigoBarras || cadastradoExistente?.codigoBarras || '');
-    setNome(produtoReconhecido.nome || cadastradoExistente?.nome || '');
-    setMarca(produtoReconhecido.marca ?? cadastradoExistente?.marca ?? '');
+    const mesclado = mesclarDadosComProdutoSemelhante(
+      {
+        ...produtoReconhecido,
+        preco: produtoReconhecido.preco,
+      },
+      cadastradoExistente
+    );
 
-    if (produtoReconhecido.mercado) {
-      setMercado(produtoReconhecido.mercado);
-    } else if (cadastradoExistente?.ultimoMercado) {
-      setMercado(cadastradoExistente.ultimoMercado);
+    setCodigoBarras(mesclado.codigoBarras || '');
+    setNome(mesclado.nome || '');
+    setMarca(mesclado.marca || '');
+    if (mesclado.mercado) {
+      setMercado(mesclado.mercado);
     }
-
-    const conteudoFinal = produtoReconhecido.conteudo || cadastradoExistente?.conteudoPadrao || '';
-    if (conteudoFinal) {
-      setConteudoTexto(String(conteudoFinal).replace('.', ','));
+    if (mesclado.conteudo) {
+      setConteudoTexto(String(mesclado.conteudo).replace('.', ','));
     }
-
-    const unidadeFinal = produtoReconhecido.unidade || cadastradoExistente?.unidadePadrao || '';
-    if (unidadeFinal) {
-      setUnidade(unidadeFinal);
+    if (mesclado.unidade) {
+      setUnidade(mesclado.unidade);
     }
-
-    if (produtoReconhecido.preco) {
-      setPrecoTexto(String(Number(produtoReconhecido.preco).toFixed(2)).replace('.', ','));
+    if (mesclado.preco) {
+      setPrecoTexto(String(Number(mesclado.preco).toFixed(2)).replace('.', ','));
     } else {
       setPrecoTexto('');
     }
@@ -145,37 +166,48 @@ export function RegistrarScreen({ navigation, route }) {
     setProdutoCatalogoEncontrado(cadastradoExistente || null);
     setErros({});
 
+    const resumoCampos =
+      mesclado.camposPreenchidos.length > 0
+        ? ` (${mesclado.camposPreenchidos.join(', ')})`
+        : '';
+
     const origem = produtoReconhecido.origem;
     if (origem === 'ia') {
+      const notaFabricante =
+        mesclado.fabricante &&
+        mesclado.marca &&
+        mesclado.fabricante.toLowerCase() !== mesclado.marca.toLowerCase()
+          ? ` · Fabricante deduzido: ${mesclado.fabricante}`
+          : '';
       setStatusConsulta({
         tipo: 'sucesso',
-        mensagem: produtoReconhecido.preco
-          ? 'Produto e preço da etiqueta preenchidos pelo reconhecimento da câmera. Confira os dados e salve!'
-          : cadastradoExistente
-          ? 'Produto reconhecido pela câmera e vinculado ao seu histórico. Informe o novo preço!'
-          : 'Produto reconhecido pela câmera em destaque. Confira os dados e informe o preço!',
+        mensagem: mesclado.completouComSemelhante
+          ? `Leitura visual/OCR + produto semelhante preenchidos${resumoCampos}${notaFabricante}. Confira e salve!`
+          : mesclado.preco
+          ? `Dados e preço da etiqueta deduzidos da imagem${resumoCampos}${notaFabricante}. Confira e salve!`
+          : `Dados deduzidos pela leitura da imagem${resumoCampos}${notaFabricante}. Confira e informe o preço!`,
       });
     } else if (origem === 'catalogo_ean') {
       setStatusConsulta({
         tipo: 'sucesso',
-        mensagem:
-          'Produto carregado do seu catálogo via código de barras. Informe o novo preço para atualizar!',
+        mensagem: `Produto preenchido pelo código de barras do seu catálogo${resumoCampos}. Informe o novo preço para atualizar!`,
       });
     } else if (origem === 'openfoodfacts') {
       setStatusConsulta({
         tipo: 'sucesso',
-        mensagem:
-          'Novo produto preenchido via Open Food Facts. Confira a embalagem e informe o preço!',
+        mensagem: mesclado.completouComSemelhante
+          ? `Código de barras + produto semelhante preenchidos automaticamente${resumoCampos}. Confira e informe o preço!`
+          : `Campos preenchidos pelo código de barras via Open Food Facts${resumoCampos}. Informe o preço para salvar!`,
       });
     } else {
       setStatusConsulta({
         tipo: 'aviso',
         mensagem:
           produtoReconhecido.observacao ||
-          'Código de barras preenchido. Complete nome e preço para cadastrar.',
+          'Código de barras preenchido. Digite o nome para vincular a um produto semelhante ou cadastrar.',
       });
     }
-  }, [buscarCadastradoPorChave, produtoReconhecido, reconhecidoEm]);
+  }, [buscarCadastradoPorChave, produtoReconhecido, produtosCadastrados, reconhecidoEm]);
 
   useEffect(() => {
     if (mercadoInicial) {
@@ -256,25 +288,55 @@ export function RegistrarScreen({ navigation, route }) {
         }
 
         if (resultadoApi.encontrado) {
-          if (resultadoApi.nome) {
-            setNome(resultadoApi.nome);
+          const { conteudo: qtdExtraida, unidade: unidExtraida } =
+            extrairQuantidadeUnidadeDeTexto(resultadoApi.quantidadeSugerida);
+
+          const produtoSemelhante = encontrarProdutoNoCatalogo(
+            {
+              codigoBarras: codigoParaConsultar,
+              nome: resultadoApi.nome,
+              marca: resultadoApi.marca,
+              unidade: unidExtraida,
+            },
+            produtosCadastrados
+          );
+
+          const mescladoOff = mesclarDadosComProdutoSemelhante(
+            {
+              codigoBarras: codigoParaConsultar,
+              nome: resultadoApi.nome,
+              marca: resultadoApi.marca,
+              conteudo: qtdExtraida,
+              unidade: unidExtraida,
+            },
+            produtoSemelhante
+          );
+
+          if (mescladoOff.nome) {
+            setNome(mescladoOff.nome);
           }
-          if (resultadoApi.marca) {
-            setMarca(resultadoApi.marca);
+          if (mescladoOff.marca) {
+            setMarca(mescladoOff.marca);
           }
-          if (resultadoApi.quantidadeSugerida) {
-            const { conteudo: qtdExtraida, unidade: unidExtraida } =
-              extrairQuantidadeUnidadeDeTexto(resultadoApi.quantidadeSugerida);
-            if (qtdExtraida) {
-              setConteudoTexto(String(qtdExtraida).replace('.', ','));
-            }
-            if (unidExtraida) {
-              setUnidade(unidExtraida);
-            }
+          if (mescladoOff.mercado) {
+            setMercado(mescladoOff.mercado);
           }
+          if (mescladoOff.conteudo) {
+            setConteudoTexto(String(mescladoOff.conteudo).replace('.', ','));
+          }
+          if (mescladoOff.unidade) {
+            setUnidade(mescladoOff.unidade);
+          }
+          if (produtoSemelhante) {
+            setProdutoCatalogoEncontrado(produtoSemelhante);
+          }
+          setErros((ant) => ({ ...ant, nome: undefined, conteudo: undefined, mercado: undefined }));
+
           setStatusConsulta({
             tipo: 'sucesso',
-            mensagem: resultadoApi.quantidadeSugerida
+            mensagem: produtoSemelhante
+              ? `Código de barras preenchido via Open Food Facts e completado com o produto semelhante "${produtoSemelhante.nome}"!`
+              : resultadoApi.quantidadeSugerida
               ? `Novo produto preenchido via Open Food Facts (embalagem: ${resultadoApi.quantidadeSugerida}). Ao salvar, ele entrará na sua tabela de códigos de barras.`
               : 'Novo produto preenchido via Open Food Facts. Ao salvar, ele entrará na sua tabela de códigos de barras.',
           });
@@ -304,7 +366,7 @@ export function RegistrarScreen({ navigation, route }) {
     return () => {
       cancelado = true;
     };
-  }, [buscarCatalogoPorCodigoBarras, codigoParaConsultar]);
+  }, [buscarCatalogoPorCodigoBarras, codigoParaConsultar, produtosCadastrados]);
 
   // Mantém o vínculo em tempo real com o histórico de cadastrados (por EAN ou por nome+marca).
   const produtoVinculadoHistorico = useMemo(() => {
@@ -331,28 +393,53 @@ export function RegistrarScreen({ navigation, route }) {
     return null;
   }, [codigoBarras, marca, nome, produtoCatalogoEncontrado, produtosCadastrados]);
 
-  // Sugestões rápidas de produtos já cadastrados no histórico enquanto o usuário digita o nome.
+  // Sugestões inteligentes de produtos semelhantes já cadastrados enquanto o usuário digita nome/marca.
   const sugestoesProdutos = useMemo(() => {
     const termo = nome.trim().toLowerCase();
-    if (termo.length < 2) {
+    const marcaLimpa = marca.trim().toLowerCase();
+    if (termo.length < 2 && marcaLimpa.length < 2) {
       return [];
     }
+
     const jaCorrespondeExato = produtosCadastrados.some(
       (item) =>
         item.nome.trim().toLowerCase() === termo &&
-        (item.marca || '').trim().toLowerCase() === marca.trim().toLowerCase()
+        (item.marca || '').trim().toLowerCase() === marcaLimpa
     );
     if (jaCorrespondeExato) {
       return [];
     }
+
+    const porSimilaridade = encontrarProdutosSemelhantesNoCatalogo(
+      {
+        codigoBarras: codigoBarras.replace(/\D/g, ''),
+        nome,
+        marca,
+        unidade,
+      },
+      produtosCadastrados,
+      4
+    );
+
+    if (porSimilaridade.length > 0) {
+      return porSimilaridade;
+    }
+
+    // Fallback por substring curta enquanto o usuário ainda digitou poucas letras.
     return produtosCadastrados
       .filter(
         (item) =>
-          item.nome.toLowerCase().includes(termo) ||
-          (item.marca || '').toLowerCase().includes(termo)
+          (termo && item.nome.toLowerCase().includes(termo)) ||
+          (termo && (item.marca || '').toLowerCase().includes(termo)) ||
+          (marcaLimpa && (item.marca || '').toLowerCase().includes(marcaLimpa))
       )
-      .slice(0, 4);
-  }, [marca, nome, produtosCadastrados]);
+      .slice(0, 4)
+      .map((produto) => ({
+        produto,
+        pontuacao: 0.4,
+        tipoCorrespondencia: 'semelhante',
+      }));
+  }, [codigoBarras, marca, nome, produtosCadastrados, unidade]);
 
   // Sugestões rápidas conforme o usuário digita no campo "Supermercado *".
   const sugestoesMercados = useMemo(() => {
@@ -566,7 +653,9 @@ export function RegistrarScreen({ navigation, route }) {
                 pressed && styles.botaoPressionado,
               ]}
             >
-              <Ionicons name="sparkles-outline" size={18} color={cores.textoClaro} />
+              <View style={styles.iconeDestaqueBotao}>
+                <Ionicons name="sparkles" size={16} color={cores.verdeNoite} />
+              </View>
               <Text style={styles.textoBotaoCamera}>Reconhecer produto pela câmera</Text>
             </Pressable>
 
@@ -709,23 +798,47 @@ export function RegistrarScreen({ navigation, route }) {
                   </Text>
                 ) : null}
 
-                <Pressable
-                  onPress={() =>
-                    navigation.navigate('DetalheProduto', {
-                      chaveProduto:
-                        produtoVinculadoHistorico.chave ||
-                        gerarChaveProduto(produtoVinculadoHistorico),
-                    })
-                  }
-                  accessibilityRole="button"
-                  accessibilityLabel="Ver histórico completo de preços deste produto"
-                  style={styles.botaoVerHistorico}
-                >
-                  <Text style={styles.textoBotaoVerHistorico}>
-                    Ver histórico completo deste produto
-                  </Text>
-                  <Ionicons name="arrow-forward" size={16} color={cores.primaria} />
-                </Pressable>
+                <View style={styles.linhaAcoesHistorico}>
+                  {!precoTexto.trim() && produtoVinculadoHistorico.ultimoPreco > 0 ? (
+                    <Pressable
+                      onPress={() => {
+                        setPrecoTexto(
+                          Number(produtoVinculadoHistorico.ultimoPreco).toFixed(2).replace('.', ',')
+                        );
+                        setErros((ant) => ({ ...ant, preco: undefined }));
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Preencher com último preço ${formatarReais(produtoVinculadoHistorico.ultimoPreco)}`}
+                      style={({ pressed }) => [
+                        styles.botaoUsarUltimoPreco,
+                        pressed && styles.botaoPressionado,
+                      ]}
+                    >
+                      <Ionicons name="pricetag-outline" size={14} color={cores.verdeNoite} />
+                      <Text style={styles.textoBotaoUsarUltimoPreco}>
+                        Usar último preço ({formatarReais(produtoVinculadoHistorico.ultimoPreco)})
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
+                  <Pressable
+                    onPress={() =>
+                      navigation.navigate('DetalheProduto', {
+                        chaveProduto:
+                          produtoVinculadoHistorico.chave ||
+                          gerarChaveProduto(produtoVinculadoHistorico),
+                      })
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel="Ver histórico completo de preços deste produto"
+                    style={styles.botaoVerHistorico}
+                  >
+                    <Text style={styles.textoBotaoVerHistorico}>
+                      Ver histórico completo deste produto
+                    </Text>
+                    <Ionicons name="arrow-forward" size={16} color={cores.primaria} />
+                  </Pressable>
+                </View>
               </View>
             ) : null}
           </View>
@@ -744,12 +857,22 @@ export function RegistrarScreen({ navigation, route }) {
 
             {sugestoesProdutos.length > 0 ? (
               <View style={styles.caixaSugestoes}>
-                {sugestoesProdutos.map((item) => (
+                <View style={styles.cabecalhoSugestoes}>
+                  <Ionicons name="sparkles-outline" size={13} color={cores.primariaEscura} />
+                  <Text style={styles.tituloSugestoes}>
+                    Produtos semelhantes já cadastrados (toque para preencher)
+                  </Text>
+                </View>
+                {sugestoesProdutos.map(({ produto: item, tipoCorrespondencia }) => (
                   <Pressable
                     key={item.chave}
-                    onPress={() => preencherComProdutoCatalogo(item)}
+                    onPress={() =>
+                      preencherComProdutoCatalogo(item, {
+                        preservarCodigoBarras: true,
+                      })
+                    }
                     accessibilityRole="button"
-                    accessibilityLabel={`Vincular ao produto cadastrado ${item.nome}`}
+                    accessibilityLabel={`Autopreencher com produto semelhante ${item.nome}`}
                     style={({ pressed }) => [
                       styles.itemSugestao,
                       pressed && styles.botaoPressionado,
@@ -762,8 +885,18 @@ export function RegistrarScreen({ navigation, route }) {
                         {item.marca ? ` · ${item.marca}` : ''}
                       </Text>
                       <Text style={styles.bairroSugestao} numberOfLines={1}>
-                        Último: {formatarReais(item.ultimoPreco)} ({item.totalRegistros}{' '}
-                        {item.totalRegistros === 1 ? 'registro' : 'registros'})
+                        {item.conteudoPadrao} {item.unidadePadrao} · Último:{' '}
+                        {formatarReais(item.ultimoPreco)}
+                        {item.ultimoMercado ? ` · ${item.ultimoMercado}` : ''}
+                      </Text>
+                    </View>
+                    <View style={styles.badgeSemelhanteSugestao}>
+                      <Text style={styles.textoBadgeSemelhanteSugestao}>
+                        {tipoCorrespondencia === 'ean_exato'
+                          ? 'EAN'
+                          : tipoCorrespondencia === 'exato'
+                          ? 'Cadastrado'
+                          : 'Semelhante'}
                       </Text>
                     </View>
                   </Pressable>
@@ -773,10 +906,10 @@ export function RegistrarScreen({ navigation, route }) {
           </View>
 
           <CampoTexto
-            rotulo="Marca (opcional)"
+            rotulo="Marca / Fabricante (opcional)"
             valor={marca}
             aoMudarTexto={setMarca}
-            placeholder="Ex.: Pilão, Camil, Itambé"
+            placeholder="Ex.: Pilão, Nestlé, Camil, Itambé"
           />
 
           <View style={styles.blocoMercado}>
@@ -999,25 +1132,34 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: cores.borda,
     marginBottom: espacamentos.lg,
+    ...sombras.cartao,
   },
   cabecalhoScanner: {
     marginBottom: espacamentos.sm,
   },
   tituloSecao: {
     fontSize: tipografia.pequeno,
-    fontWeight: '700',
+    fontWeight: '800',
     color: cores.texto,
   },
   botaoReconhecerDestaque: {
-    minHeight: TAMANHO_MINIMO_TOQUE,
+    minHeight: TAMANHO_MINIMO_TOQUE + 4,
     paddingHorizontal: espacamentos.md,
-    borderRadius: bordas.media,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.primaria,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: espacamentos.xs,
+    gap: espacamentos.sm,
     marginBottom: espacamentos.sm,
+  },
+  iconeDestaqueBotao: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    backgroundColor: cores.amareloOferta,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   botaoCodigoBarrasSecundario: {
     flex: 1,
@@ -1154,8 +1296,27 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: cores.erro,
   },
-  botaoVerHistorico: {
+  linhaAcoesHistorico: {
     marginTop: espacamentos.xs,
+    gap: espacamentos.xs,
+  },
+  botaoUsarUltimoPreco: {
+    alignSelf: 'flex-start',
+    minHeight: 34,
+    paddingHorizontal: espacamentos.md,
+    borderRadius: bordas.pilula,
+    backgroundColor: cores.amareloOferta,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  textoBotaoUsarUltimoPreco: {
+    fontSize: tipografia.micro,
+    fontWeight: '800',
+    color: cores.verdeNoite,
+  },
+  botaoVerHistorico: {
+    marginTop: 2,
     minHeight: TAMANHO_MINIMO_TOQUE,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1205,6 +1366,33 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: cores.borda,
     overflow: 'hidden',
+  },
+  cabecalhoSugestoes: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: espacamentos.md,
+    paddingVertical: 7,
+    backgroundColor: cores.primariaClara,
+    borderBottomWidth: 1,
+    borderBottomColor: cores.bordaSuave,
+  },
+  tituloSugestoes: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: cores.primariaEscura,
+    flex: 1,
+  },
+  badgeSemelhanteSugestao: {
+    backgroundColor: cores.hortela,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: bordas.pilula,
+  },
+  textoBadgeSemelhanteSugestao: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: cores.primariaEscura,
   },
   itemSugestao: {
     minHeight: TAMANHO_MINIMO_TOQUE,
@@ -1285,7 +1473,7 @@ const styles = StyleSheet.create({
     color: cores.texto,
   },
   valorPrevia: {
-    fontWeight: '800',
+    ...estilosTipografia.preco,
     color: cores.primariaEscura,
   },
   caixaComparacaoLive: {
@@ -1315,13 +1503,14 @@ const styles = StyleSheet.create({
   },
   botaoSalvar: {
     marginTop: espacamentos.sm,
-    minHeight: 50,
-    borderRadius: bordas.media,
+    minHeight: 52,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.primaria,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: espacamentos.sm,
+    ...sombras.cartao,
   },
   textoBotaoSalvar: {
     color: cores.textoClaro,

@@ -13,6 +13,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MarcaCestinhaCabecalho } from '../components/LogoCestinha';
 import { useAuth } from '../context/AuthContext';
 import { CadastroScreen } from '../screens/CadastroScreen';
 import { CompararScreen } from '../screens/CompararScreen';
@@ -81,11 +82,11 @@ function AbasPrincipais() {
         headerStyle: { backgroundColor: cores.primaria },
         headerShadowVisible: false,
         headerTintColor: cores.textoClaro,
-        headerTitleStyle: { fontWeight: '700', fontSize: 18 },
+        headerTitleStyle: { fontWeight: '800', fontSize: 18, letterSpacing: -0.3 },
         headerRight: () => <BotaoSairCabecalho />,
         tabBarActiveTintColor: cores.primaria,
         tabBarInactiveTintColor: cores.inativo,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600', marginBottom: 2, textAlign: 'center' },
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '700', marginBottom: 2, textAlign: 'center' },
         tabBarItemStyle: {
           minHeight: TAMANHO_MINIMO_TOQUE,
           justifyContent: 'center',
@@ -96,7 +97,7 @@ function AbasPrincipais() {
           backgroundColor: cores.superficie,
           borderTopColor: cores.borda,
           borderTopWidth: 1,
-          height: 58 + espacoInferior,
+          height: 60 + espacoInferior,
           paddingTop: 6,
           paddingBottom: espacoInferior,
         },
@@ -104,14 +105,22 @@ function AbasPrincipais() {
         tabBarIcon: ({ focused, color, size }) => {
           const parIcones = ICONES_ABAS[route.name] || ICONES_ABAS.Comparar;
           const nomeIcone = focused ? parIcones.ativo : parIcones.inativo;
-          return <Ionicons name={nomeIcone} size={size} color={color} />;
+          return (
+            <View style={[styles.iconeAbaContainer, focused && styles.iconeAbaAtiva]}>
+              <Ionicons name={nomeIcone} size={size - 1} color={color} />
+            </View>
+          );
         },
       })}
     >
       <Tab.Screen
         name="Comparar"
         component={CompararScreen}
-        options={{ title: 'Compras Fácil', tabBarLabel: 'Comparar' }}
+        options={{
+          title: 'Cestinha',
+          headerTitle: () => <MarcaCestinhaCabecalho titulo="Cestinha" />,
+          tabBarLabel: 'Comparar',
+        }}
       />
       <Tab.Screen
         name="Registrar"
@@ -224,5 +233,15 @@ const styles = StyleSheet.create({
   },
   botaoPressionado: {
     opacity: 0.7,
+  },
+  iconeAbaContainer: {
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconeAbaAtiva: {
+    backgroundColor: cores.primariaClara,
   },
 });

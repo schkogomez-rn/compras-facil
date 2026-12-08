@@ -1,14 +1,11 @@
 /**
  * Arquivo: src/screens/LeitorCodigoScreen.js
  * Papel na arquitetura: Tela de Câmera Inteligente (híbrida) para:
- * 1) Reconhecer produtos visualmente pela câmera com o produto em destaque (via Gemini Vision),
- *    identificando nome, marca, peso/unidade e eventual preço na etiqueta;
- * 2) Ler códigos de barras (EAN-13, EAN-8, UPC-A e UPC-E) com consulta automática ao catálogo
- *    do usuário e ao Open Food Facts;
- * 3) Exibir um cartão em destaque sobre a câmera com histórico/melhor preço e ações rápidas
- *    ("Usar no registro", "Ver histórico" ou "Ler novamente").
- * Conceitos demonstrados: useCameraPermissions, CameraView com ref e takePictureAsync(base64),
- * máscara de destaque (spotlight), animação com Animated, trava síncrona com useRef e Context API.
+ * 1) Reconhecer produtos visualmente + leitura de textos (OCR) via Gemini Vision,
+ *    deduzindo nome, marca/fabricante, peso/unidade, preço em etiqueta e mercado;
+ * 2) Ler códigos de barras (EAN-13, EAN-8, UPC-A e UPC-E) com consulta ao catálogo
+ *    e Open Food Facts + vinculação automática a produtos semelhantes já cadastrados;
+ * 3) Exibir cartão objetivo do produto reconhecido em destaque sobre a câmera.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -27,48 +24,65 @@ import {
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCompras } from '../context/ComprasContext';
 import { buscarProdutoPorCodigoBarras } from '../services/openFoodFacts';
 import {
   encontrarProdutoNoCatalogo,
+  encontrarProdutosSemelhantesNoCatalogo,
   extrairQuantidadeUnidadeDeTexto,
   geminiEstaConfigurado,
+  mesclarDadosComProdutoSemelhante,
   reconhecerProdutoPorImagem,
 } from '../services/reconhecimentoProduto';
-import { bordas, cores, espacamentos, sombras, TAMANHO_MINIMO_TOQUE, tipografia } from '../theme';
+import {
+  bordas,
+  cores,
+  espacamentos,
+  estilosTipografia,
+  sombras,
+  TAMANHO_MINIMO_TOQUE,
+  tipografia,
+} from '../theme';
 import {
   calcularPrecoBase,
-  formatarDataBR,
   formatarReais,
   gerarChaveProduto,
 } from '../utils/preco';
 
 const CONFIANCA_ROTULO = {
-  alta: 'Confiança alta',
-  media: 'Confiança média',
-  baixa: 'Confiança baixa',
+  alta: 'Alta',
+  media: 'Média',
+  baixa: 'Baixa',
 };
+
+const NIVEIS_ZOOM = [
+  { rotulo: '1x', valor: 0 },
+  { rotulo: '1.5x', valor: 0.14 },
+  { rotulo: '2x', valor: 0.3 },
+];
 
 export function LeitorCodigoScreen({ navigation, route }) {
   const modoInicial = route?.params?.modoInicial === 'codigo' ? 'codigo' : 'produto';
 
-  const { produtosCadastrados, buscarCatalogoPorCodigoBarras } = useCompras();
+  const { produtosCadastrados, mercados, buscarCatalogoPorCodigoBarras } = useCompras();
   const [permissao, solicitarPermissao] = useCameraPermissions();
   const { width: larguraTela, height: alturaTela } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
 
   const [modo, setModo] = useState(modoInicial); // 'produto' | 'codigo'
   const [lanternaAtiva, setLanternaAtiva] = useState(false);
+  const [indiceZoom, setIndiceZoom] = useState(0);
   const [cameraPronta, setCameraPronta] = useState(false);
   const [analisando, setAnalisando] = useState(false);
   const [mensagemAnalise, setMensagemAnalise] = useState('');
   const [fotoCapturadaUri, setFotoCapturadaUri] = useState('');
+  const [codigoBarrasPendente, setCodigoBarrasPendente] = useState('');
   const [resultadoReconhecido, setResultadoReconhecido] = useState(null);
   const [avisoCamera, setAvisoCamera] = useState(null);
 
   const cameraRef = useRef(null);
   const montadoRef = useRef(true);
-  // Trava síncrona para evitar múltiplos disparos de onBarcodeScanned antes do re-render.
   const bloqueioLeituraRef = useRef(false);
   const linhaScanAnim = useRef(new Animated.Value(0)).current;
 
@@ -81,21 +95,19 @@ export function LeitorCodigoScreen({ navigation, route }) {
     };
   }, []);
 
-  // Dimensões responsivas do quadro de destaque (spotlight) conforme o modo selecionado.
   const dimensoesQuadro = useMemo(() => {
     if (modo === 'codigo') {
       return {
         largura: Math.min(Math.round(larguraTela * 0.84), 340),
-        altura: 146,
+        altura: 140,
       };
     }
     return {
-      largura: Math.min(Math.round(larguraTela * 0.76), 300),
-      altura: Math.min(Math.round(alturaTela * 0.36), 280),
+      largura: Math.min(Math.round(larguraTela * 0.74), 290),
+      altura: Math.min(Math.round(alturaTela * 0.34), 260),
     };
   }, [alturaTela, larguraTela, modo]);
 
-  // Animação da linha de varredura sobre o produto em destaque durante a análise.
   useEffect(() => {
     if (!analisando) {
       linhaScanAnim.stopAnimation();
@@ -107,13 +119,13 @@ export function LeitorCodigoScreen({ navigation, route }) {
       Animated.sequence([
         Animated.timing(linhaScanAnim, {
           toValue: 1,
-          duration: 1300,
+          duration: 1200,
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true,
         }),
         Animated.timing(linhaScanAnim, {
           toValue: 0,
-          duration: 1300,
+          duration: 1200,
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true,
         }),
@@ -124,13 +136,18 @@ export function LeitorCodigoScreen({ navigation, route }) {
     return () => animacao.stop();
   }, [analisando, linhaScanAnim]);
 
-  function reiniciarLeitura(novoModo) {
+  function reiniciarLeitura(novoModo, opcoes = {}) {
     bloqueioLeituraRef.current = false;
     setAnalisando(false);
     setMensagemAnalise('');
     setFotoCapturadaUri('');
     setResultadoReconhecido(null);
     setAvisoCamera(null);
+    if (opcoes.manterCodigoBarras) {
+      setCodigoBarrasPendente(opcoes.manterCodigoBarras);
+    } else if (!opcoes.preservarPendente) {
+      setCodigoBarrasPendente('');
+    }
     if (novoModo) {
       setModo(novoModo);
     }
@@ -140,7 +157,38 @@ export function LeitorCodigoScreen({ navigation, route }) {
     if (novoModo === modo || analisando) {
       return;
     }
-    reiniciarLeitura(novoModo);
+    reiniciarLeitura(novoModo, { preservarPendente: novoModo === 'produto' });
+  }
+
+  function selecionarProdutoSemelhanteNoCard(itemSemelhante) {
+    if (!resultadoReconhecido || !itemSemelhante) {
+      return;
+    }
+    const mesclado = mesclarDadosComProdutoSemelhante(
+      {
+        ...resultadoReconhecido,
+        preco: resultadoReconhecido.precoEtiqueta,
+      },
+      itemSemelhante
+    );
+
+    setResultadoReconhecido((atual) =>
+      atual
+        ? {
+            ...atual,
+            nome: mesclado.nome,
+            marca: mesclado.marca,
+            fabricante: mesclado.fabricante,
+            conteudo: mesclado.conteudo,
+            unidade: mesclado.unidade,
+            codigoBarras: mesclado.codigoBarras,
+            mercado: mesclado.mercado,
+            produtoCadastrado: itemSemelhante,
+            camposPreenchidos: mesclado.camposPreenchidos,
+            completouComSemelhante: mesclado.completouComSemelhante,
+          }
+        : atual
+    );
   }
 
   async function capturarEReconhecerProduto() {
@@ -151,9 +199,9 @@ export function LeitorCodigoScreen({ navigation, route }) {
     if (!iaConfigurada) {
       setAvisoCamera({
         tipo: 'config',
-        titulo: 'Configure a chave gratuita do Gemini',
+        titulo: 'Chave Gemini ausente',
         mensagem:
-          'Para reconhecer produtos pela foto, adicione EXPO_PUBLIC_GEMINI_API_KEY no arquivo .env (chave gratuita no Google AI Studio) e reinicie o Expo. Você também pode usar a leitura de código de barras agora.',
+          'Adicione EXPO_PUBLIC_GEMINI_API_KEY no arquivo .env e reinicie o Expo, ou use o modo Código.',
       });
       return;
     }
@@ -161,8 +209,8 @@ export function LeitorCodigoScreen({ navigation, route }) {
     if (!cameraRef.current || !cameraPronta) {
       setAvisoCamera({
         tipo: 'erro',
-        titulo: 'Câmera inicializando',
-        mensagem: 'Aguarde um instante até a imagem da câmera ficar nítida e tente novamente.',
+        titulo: 'Câmera iniciando',
+        mensagem: 'Aguarde a imagem focar e tente novamente.',
       });
       return;
     }
@@ -171,11 +219,11 @@ export function LeitorCodigoScreen({ navigation, route }) {
     setAvisoCamera(null);
     setResultadoReconhecido(null);
     setAnalisando(true);
-    setMensagemAnalise('Capturando produto em destaque...');
+    setMensagemAnalise('Capturando imagem...');
 
     try {
       const foto = await cameraRef.current.takePictureAsync({
-        quality: 0.55,
+        quality: 0.78,
         base64: true,
         shutterSound: false,
       });
@@ -185,18 +233,23 @@ export function LeitorCodigoScreen({ navigation, route }) {
       }
 
       const base64 =
-        foto?.base64 || (typeof foto?.uri === 'string' && foto.uri.startsWith('data:') ? foto.uri : '');
+        foto?.base64 ||
+        (typeof foto?.uri === 'string' && foto.uri.startsWith('data:') ? foto.uri : '');
 
       if (!base64) {
-        throw new Error('Não foi possível obter a imagem da câmera. Tente novamente.');
+        throw new Error('Não foi possível capturar a imagem. Tente novamente.');
       }
 
       if (foto?.uri) {
         setFotoCapturadaUri(foto.uri);
       }
 
-      setMensagemAnalise('Identificando produto em destaque com IA...');
-      const reconhecimento = await reconhecerProdutoPorImagem(base64, produtosCadastrados);
+      setMensagemAnalise('Lendo rótulo e dados...');
+      const reconhecimento = await reconhecerProdutoPorImagem(
+        base64,
+        produtosCadastrados,
+        mercados
+      );
 
       if (!montadoRef.current) {
         return;
@@ -207,18 +260,43 @@ export function LeitorCodigoScreen({ navigation, route }) {
         setAvisoCamera({
           tipo: 'aviso',
           titulo: 'Produto não identificado',
-          mensagem: reconhecimento.observacao,
+          mensagem: 'Aproxime o rótulo dentro do quadro e tente novamente.',
         });
         bloqueioLeituraRef.current = false;
         return;
       }
 
-      // Se a IA leu também um código de barras visível e não houve match local, checa catálogo remoto.
-      let produtoCadastrado = reconhecimento.produtoCadastrado;
-      if (!produtoCadastrado && reconhecimento.codigoBarras) {
-        const noCatalogoEan = await buscarCatalogoPorCodigoBarras(reconhecimento.codigoBarras);
-        if (montadoRef.current && noCatalogoEan) {
-          produtoCadastrado = noCatalogoEan;
+      const eanCombinado = reconhecimento.codigoBarras || codigoBarrasPendente || '';
+      let nomeFinal = reconhecimento.nome || '';
+      let marcaFinal = reconhecimento.marca || '';
+      let conteudoFinal = reconhecimento.conteudo || null;
+      let unidadeFinal = reconhecimento.unidade || '';
+      let produtoCadastrado = reconhecimento.produtoCadastrado || null;
+
+      if (eanCombinado.length >= 8) {
+        if (!produtoCadastrado) {
+          setMensagemAnalise('Consultando código EAN...');
+          const noCatalogoEan = await buscarCatalogoPorCodigoBarras(eanCombinado);
+          if (montadoRef.current && noCatalogoEan) {
+            produtoCadastrado = noCatalogoEan;
+          }
+        }
+
+        if (!produtoCadastrado) {
+          try {
+            const dadosOff = await buscarProdutoPorCodigoBarras(eanCombinado);
+            if (montadoRef.current && dadosOff?.encontrado) {
+              if (!nomeFinal && dadosOff.nome) nomeFinal = dadosOff.nome;
+              if (!marcaFinal && dadosOff.marca) marcaFinal = dadosOff.marca;
+              if ((!conteudoFinal || !unidadeFinal) && dadosOff.quantidadeSugerida) {
+                const extraidoOff = extrairQuantidadeUnidadeDeTexto(dadosOff.quantidadeSugerida);
+                if (!conteudoFinal && extraidoOff.conteudo) conteudoFinal = extraidoOff.conteudo;
+                if (!unidadeFinal && extraidoOff.unidade) unidadeFinal = extraidoOff.unidade;
+              }
+            }
+          } catch {
+            // Mantém os dados extraídos da imagem se o Open Food Facts falhar.
+          }
         }
       }
 
@@ -226,10 +304,56 @@ export function LeitorCodigoScreen({ navigation, route }) {
         return;
       }
 
+      const semelhantes = encontrarProdutosSemelhantesNoCatalogo(
+        {
+          codigoBarras: eanCombinado,
+          nome: nomeFinal,
+          marca: marcaFinal,
+          fabricante: reconhecimento.fabricante || '',
+          textosLidos: reconhecimento.textosLidos || [],
+          unidade: unidadeFinal,
+        },
+        produtosCadastrados,
+        4
+      );
+
+      if (
+        !produtoCadastrado &&
+        semelhantes[0] &&
+        (semelhantes[0].tipoCorrespondencia === 'ean_exato' || semelhantes[0].pontuacao >= 0.48)
+      ) {
+        produtoCadastrado = semelhantes[0].produto;
+      }
+
+      const mesclado = mesclarDadosComProdutoSemelhante(
+        {
+          nome: nomeFinal,
+          marca: marcaFinal,
+          fabricante: reconhecimento.fabricante || '',
+          conteudo: conteudoFinal,
+          unidade: unidadeFinal,
+          codigoBarras: eanCombinado,
+          mercado: reconhecimento.mercado || '',
+          precoEtiqueta: reconhecimento.precoEtiqueta,
+        },
+        produtoCadastrado
+      );
+
+      setCodigoBarrasPendente('');
       setResultadoReconhecido({
         ...reconhecimento,
+        nome: mesclado.nome,
+        marca: mesclado.marca,
+        fabricante: mesclado.fabricante,
+        conteudo: mesclado.conteudo,
+        unidade: mesclado.unidade,
+        codigoBarras: mesclado.codigoBarras,
+        mercado: mesclado.mercado,
+        camposPreenchidos: mesclado.camposPreenchidos,
+        completouComSemelhante: mesclado.completouComSemelhante,
         fotoUri: foto?.uri || '',
         produtoCadastrado: produtoCadastrado || null,
+        produtosSemelhantes: semelhantes,
         origem: 'ia',
       });
     } catch (erro) {
@@ -241,9 +365,9 @@ export function LeitorCodigoScreen({ navigation, route }) {
         tipo: erro?.codigo === 'CHAVE_NAO_CONFIGURADA' ? 'config' : 'erro',
         titulo:
           erro?.codigo === 'CHAVE_NAO_CONFIGURADA'
-            ? 'Configure a chave do Gemini'
-            : 'Falha no reconhecimento',
-        mensagem: erro?.message || 'Não foi possível reconhecer o produto agora.',
+            ? 'Chave Gemini ausente'
+            : 'Falha na leitura',
+        mensagem: erro?.message || 'Não foi possível ler o produto agora. Tente novamente.',
       });
       bloqueioLeituraRef.current = false;
     } finally {
@@ -267,7 +391,7 @@ export function LeitorCodigoScreen({ navigation, route }) {
     bloqueioLeituraRef.current = true;
     setAvisoCamera(null);
     setAnalisando(true);
-    setMensagemAnalise(`Consultando código ${codigoLimpo}...`);
+    setMensagemAnalise(`Consultando ${codigoLimpo}...`);
 
     try {
       const noCatalogo = await buscarCatalogoPorCodigoBarras(codigoLimpo);
@@ -279,19 +403,30 @@ export function LeitorCodigoScreen({ navigation, route }) {
         const cadastradoCompleto =
           encontrarProdutoNoCatalogo({ codigoBarras: codigoLimpo }, produtosCadastrados) ||
           noCatalogo;
+        const mescladoCat = mesclarDadosComProdutoSemelhante(
+          { codigoBarras: codigoLimpo },
+          cadastradoCompleto
+        );
 
         setResultadoReconhecido({
           encontrado: true,
-          nome: cadastradoCompleto.nome || noCatalogo.nome,
-          marca: cadastradoCompleto.marca || noCatalogo.marca || '',
-          conteudo: cadastradoCompleto.conteudoPadrao || noCatalogo.conteudoPadrao || null,
-          unidade: cadastradoCompleto.unidadePadrao || noCatalogo.unidadePadrao || 'un',
+          nome: mescladoCat.nome,
+          marca: mescladoCat.marca,
+          fabricante: '',
+          conteudo: mescladoCat.conteudo,
+          unidade: mescladoCat.unidade,
+          mercado: mescladoCat.mercado,
           precoEtiqueta: null,
           codigoBarras: codigoLimpo,
           confianca: 'alta',
-          observacao: 'Produto reconhecido instantaneamente no seu catálogo cadastrado.',
+          observacao: 'Encontrado no seu catálogo.',
           origem: 'catalogo_ean',
           produtoCadastrado: cadastradoCompleto,
+          produtosSemelhantes: [
+            { produto: cadastradoCompleto, pontuacao: 1, tipoCorrespondencia: 'ean_exato' },
+          ],
+          camposPreenchidos: mescladoCat.camposPreenchidos,
+          completouComSemelhante: true,
           fotoUri: '',
         });
         return;
@@ -306,29 +441,49 @@ export function LeitorCodigoScreen({ navigation, route }) {
         const { conteudo, unidade } = extrairQuantidadeUnidadeDeTexto(
           resultadoApi.quantidadeSugerida
         );
-        const cadastradoSimilar = encontrarProdutoNoCatalogo(
+        const semelhantes = encontrarProdutosSemelhantesNoCatalogo(
           {
             codigoBarras: codigoLimpo,
             nome: resultadoApi.nome,
             marca: resultadoApi.marca,
+            unidade,
           },
-          produtosCadastrados
+          produtosCadastrados,
+          4
+        );
+        const cadastradoSimilar =
+          semelhantes[0] && semelhantes[0].pontuacao >= 0.48 ? semelhantes[0].produto : null;
+
+        const mescladoOff = mesclarDadosComProdutoSemelhante(
+          {
+            codigoBarras: codigoLimpo,
+            nome: resultadoApi.nome,
+            marca: resultadoApi.marca || '',
+            conteudo,
+            unidade,
+          },
+          cadastradoSimilar
         );
 
         setResultadoReconhecido({
           encontrado: true,
-          nome: resultadoApi.nome,
-          marca: resultadoApi.marca || '',
-          conteudo: conteudo || cadastradoSimilar?.conteudoPadrao || null,
-          unidade: unidade || cadastradoSimilar?.unidadePadrao || 'un',
+          nome: mescladoOff.nome,
+          marca: mescladoOff.marca,
+          fabricante: '',
+          conteudo: mescladoOff.conteudo,
+          unidade: mescladoOff.unidade,
+          mercado: mescladoOff.mercado,
           precoEtiqueta: null,
           codigoBarras: codigoLimpo,
           confianca: 'alta',
-          observacao: resultadoApi.quantidadeSugerida
-            ? `Encontrado no Open Food Facts (${resultadoApi.quantidadeSugerida}).`
-            : 'Encontrado na base pública Open Food Facts.',
+          observacao: cadastradoSimilar
+            ? 'Combinado com produto semelhante cadastrado.'
+            : 'Encontrado no Open Food Facts.',
           origem: 'openfoodfacts',
           produtoCadastrado: cadastradoSimilar || null,
+          produtosSemelhantes: semelhantes,
+          camposPreenchidos: mescladoOff.camposPreenchidos,
+          completouComSemelhante: mescladoOff.completouComSemelhante,
           fotoUri: '',
         });
         return;
@@ -338,18 +493,22 @@ export function LeitorCodigoScreen({ navigation, route }) {
         encontrado: true,
         nome: '',
         marca: '',
+        fabricante: '',
         conteudo: null,
         unidade: 'un',
+        mercado: '',
         precoEtiqueta: null,
         codigoBarras: codigoLimpo,
         confianca: 'baixa',
-        observacao:
-          'Código lido, mas ainda não cadastrado no catálogo nem no Open Food Facts. Você pode cadastrá-lo agora ou tentar reconhecer o rótulo com IA.',
+        observacao: 'Código novo. Fotografe o rótulo com IA ou cadastre manualmente.',
         origem: 'ean_novo',
         produtoCadastrado: null,
+        produtosSemelhantes: [],
+        camposPreenchidos: ['código de barras'],
+        completouComSemelhante: false,
         fotoUri: '',
       });
-    } catch (erro) {
+    } catch {
       if (!montadoRef.current) {
         return;
       }
@@ -357,16 +516,19 @@ export function LeitorCodigoScreen({ navigation, route }) {
         encontrado: true,
         nome: '',
         marca: '',
+        fabricante: '',
         conteudo: null,
         unidade: 'un',
+        mercado: '',
         precoEtiqueta: null,
         codigoBarras: codigoLimpo,
         confianca: 'baixa',
-        observacao:
-          erro?.message ||
-          'Código lido sem conexão com a base externa. Toque em "Usar no registro" para preencher manualmente.',
+        observacao: 'Código lido offline. Toque em "Usar no registro" para completar.',
         origem: 'ean_novo',
         produtoCadastrado: null,
+        produtosSemelhantes: [],
+        camposPreenchidos: ['código de barras'],
+        completouComSemelhante: false,
         fotoUri: '',
       });
     } finally {
@@ -383,24 +545,36 @@ export function LeitorCodigoScreen({ navigation, route }) {
     }
 
     const cadastrado = resultadoReconhecido.produtoCadastrado;
-    const chave = cadastrado?.chave || (cadastrado ? gerarChaveProduto(cadastrado) : '');
+    const mescladoFinal = mesclarDadosComProdutoSemelhante(
+      {
+        ...resultadoReconhecido,
+        preco: resultadoReconhecido.precoEtiqueta,
+      },
+      cadastrado
+    );
+    const chave = mescladoFinal.chave || (cadastrado ? gerarChaveProduto(cadastrado) : '');
 
-    // CONCEITO: Retorno via route.params — envia apenas dados serializáveis para a aba Registrar.
     navigation.navigate('AbasPrincipais', {
       screen: 'Registrar',
       params: {
         produtoReconhecido: {
           chave,
-          codigoBarras: resultadoReconhecido.codigoBarras || cadastrado?.codigoBarras || '',
-          nome: resultadoReconhecido.nome || cadastrado?.nome || '',
-          marca: resultadoReconhecido.marca || cadastrado?.marca || '',
-          conteudo: resultadoReconhecido.conteudo || cadastrado?.conteudoPadrao || '',
-          unidade: resultadoReconhecido.unidade || cadastrado?.unidadePadrao || 'un',
-          preco: resultadoReconhecido.precoEtiqueta || '',
-          mercado: cadastrado?.ultimoMercado || '',
+          codigoBarras: mescladoFinal.codigoBarras,
+          nome: mescladoFinal.nome,
+          marca: mescladoFinal.marca,
+          fabricante: mescladoFinal.fabricante || resultadoReconhecido.fabricante || '',
+          textosLidos: Array.isArray(resultadoReconhecido.textosLidos)
+            ? resultadoReconhecido.textosLidos.slice(0, 8)
+            : [],
+          conteudo: mescladoFinal.conteudo || '',
+          unidade: mescladoFinal.unidade || 'un',
+          preco: mescladoFinal.preco || '',
+          mercado: mescladoFinal.mercado,
           origem: resultadoReconhecido.origem || 'ia',
           confianca: resultadoReconhecido.confianca || 'media',
           observacao: resultadoReconhecido.observacao || '',
+          camposPreenchidos: mescladoFinal.camposPreenchidos,
+          completouComSemelhante: mescladoFinal.completouComSemelhante,
         },
         reconhecidoEm: Date.now(),
       },
@@ -416,7 +590,6 @@ export function LeitorCodigoScreen({ navigation, route }) {
     navigation.navigate('DetalheProduto', { chaveProduto });
   }
 
-  // Comparação imediata se a IA leu o preço da etiqueta e o produto já existe no histórico.
   const comparacaoEtiqueta = useMemo(() => {
     const cadastrado = resultadoReconhecido?.produtoCadastrado;
     const precoEtiqueta = resultadoReconhecido?.precoEtiqueta;
@@ -444,27 +617,15 @@ export function LeitorCodigoScreen({ navigation, route }) {
     );
 
     if (precoBase < cadastrado.menorPrecoBase) {
-      return {
-        tipo: 'economia',
-        texto: `Novo melhor preço! (${formatarReais(precoBase)}/${unidadeBase})`,
-      };
+      return { tipo: 'economia', texto: 'Novo menor preço!' };
     }
     if (variacaoPct >= 5) {
-      return {
-        tipo: 'alta',
-        texto: `${variacaoPct}% mais caro que sua última compra`,
-      };
+      return { tipo: 'alta', texto: `+${variacaoPct}% vs. último` };
     }
     if (variacaoPct <= -5) {
-      return {
-        tipo: 'economia',
-        texto: `${Math.abs(variacaoPct)}% mais barato que sua última compra`,
-      };
+      return { tipo: 'economia', texto: `-${Math.abs(variacaoPct)}% vs. último` };
     }
-    return {
-      tipo: 'estavel',
-      texto: `Preço semelhante ao último registro (${variacaoPct >= 0 ? `+${variacaoPct}%` : `${variacaoPct}%`})`,
-    };
+    return { tipo: 'estavel', texto: 'Preço estável' };
   }, [resultadoReconhecido]);
 
   const badgeOrigem = useMemo(() => {
@@ -474,31 +635,31 @@ export function LeitorCodigoScreen({ navigation, route }) {
     switch (resultadoReconhecido.origem) {
       case 'ia':
         return {
-          icone: 'sparkles-outline',
-          texto: `Reconhecido por IA · ${CONFIANCA_ROTULO[resultadoReconhecido.confianca] || 'Média'}`,
+          icone: 'sparkles',
+          texto: `IA · ${CONFIANCA_ROTULO[resultadoReconhecido.confianca] || 'Média'}`,
           estilo: styles.badgeIa,
           cor: cores.primariaEscura,
         };
       case 'catalogo_ean':
         return {
-          icone: 'checkmark-done-outline',
-          texto: 'Reconhecido no seu catálogo (EAN)',
+          icone: 'checkmark-done',
+          texto: 'No seu catálogo',
           estilo: styles.badgeSucesso,
           cor: cores.sucesso,
         };
       case 'openfoodfacts':
         return {
           icone: 'globe-outline',
-          texto: 'Reconhecido via Open Food Facts (EAN)',
+          texto: 'Open Food Facts',
           estilo: styles.badgeIa,
           cor: cores.primariaEscura,
         };
       default:
         return {
           icone: 'barcode-outline',
-          texto: 'Código de barras lido (novo item)',
+          texto: 'Novo código EAN',
           estilo: styles.badgeAviso,
-          cor: cores.destaque,
+          cor: cores.verdeNoite,
         };
     }
   }, [resultadoReconhecido]);
@@ -507,7 +668,7 @@ export function LeitorCodigoScreen({ navigation, route }) {
     return (
       <SafeAreaView style={styles.centralizado} edges={['bottom']}>
         <ActivityIndicator size="large" color={cores.primaria} />
-        <Text style={styles.textoCentral}>Verificando permissão da câmera...</Text>
+        <Text style={styles.textoCentral}>Verificando câmera...</Text>
       </SafeAreaView>
     );
   }
@@ -516,13 +677,12 @@ export function LeitorCodigoScreen({ navigation, route }) {
     return (
       <SafeAreaView style={styles.centralizado} edges={['bottom']}>
         <View style={styles.iconePermissao}>
-          <Ionicons name="camera-outline" size={40} color={cores.primaria} />
+          <Ionicons name="camera-outline" size={38} color={cores.primaria} />
         </View>
 
-        <Text style={styles.tituloPermissao}>Permissão de câmera necessária</Text>
+        <Text style={styles.tituloPermissao}>Acesso à câmera</Text>
         <Text style={styles.textoCentral}>
-          Usamos a câmera para reconhecer produtos em destaque na prateleira e ler códigos de barras
-          automaticamente.
+          Permita a câmera para ler rótulos, preços e códigos de barras automaticamente.
         </Text>
 
         {permissao.canAskAgain ? (
@@ -530,10 +690,7 @@ export function LeitorCodigoScreen({ navigation, route }) {
             onPress={solicitarPermissao}
             accessibilityRole="button"
             accessibilityLabel="Conceder permissão de acesso à câmera"
-            style={({ pressed }) => [
-              styles.botaoPrimario,
-              pressed && styles.botaoPressionado,
-            ]}
+            style={({ pressed }) => [styles.botaoPrimario, pressed && styles.botaoPressionado]}
           >
             <Text style={styles.textoBotaoPrimario}>Permitir câmera</Text>
           </Pressable>
@@ -542,10 +699,7 @@ export function LeitorCodigoScreen({ navigation, route }) {
             onPress={() => Linking.openSettings()}
             accessibilityRole="button"
             accessibilityLabel="Abrir configurações do aparelho para liberar a câmera"
-            style={({ pressed }) => [
-              styles.botaoPrimario,
-              pressed && styles.botaoPressionado,
-            ]}
+            style={({ pressed }) => [styles.botaoPrimario, pressed && styles.botaoPressionado]}
           >
             <Text style={styles.textoBotaoPrimario}>Abrir configurações</Text>
           </Pressable>
@@ -554,10 +708,10 @@ export function LeitorCodigoScreen({ navigation, route }) {
         <Pressable
           onPress={() => navigation.goBack()}
           accessibilityRole="button"
-          accessibilityLabel="Voltar para o formulário de registro"
+          accessibilityLabel="Voltar e digitar manualmente"
           style={styles.botaoSecundario}
         >
-          <Text style={styles.textoBotaoSecundario}>Voltar e digitar manualmente</Text>
+          <Text style={styles.textoBotaoSecundario}>Digitar manualmente</Text>
         </Pressable>
       </SafeAreaView>
     );
@@ -568,14 +722,25 @@ export function LeitorCodigoScreen({ navigation, route }) {
     outputRange: [12, Math.max(24, dimensoesQuadro.altura - 16)],
   });
 
+  const textoMarcaFabricante = (() => {
+    if (!resultadoReconhecido) return '';
+    const marcaExibida =
+      resultadoReconhecido.marca || resultadoReconhecido.produtoCadastrado?.marca || '';
+    const fabExibido = resultadoReconhecido.fabricante || '';
+    if (marcaExibida && fabExibido && marcaExibida.toLowerCase() !== fabExibido.toLowerCase()) {
+      return `${marcaExibida} · Fab. ${fabExibido}`;
+    }
+    return marcaExibida || fabExibido;
+  })();
+
   return (
     <View style={styles.containerCamera}>
-      {/* CameraView fica sempre como irmã do overlay para renderização consistente em Android e iOS. */}
       <CameraView
         ref={cameraRef}
         style={StyleSheet.absoluteFill}
         facing="back"
         mode="picture"
+        zoom={NIVEIS_ZOOM[indiceZoom]?.valor || 0}
         enableTorch={lanternaAtiva}
         onCameraReady={() => setCameraPronta(true)}
         barcodeScannerSettings={{
@@ -586,7 +751,6 @@ export function LeitorCodigoScreen({ navigation, route }) {
         }
       />
 
-      {/* Congela a foto capturada enquanto a IA analisa ou enquanto o cartão em destaque é exibido. */}
       {fotoCapturadaUri ? (
         <Image
           source={{ uri: fotoCapturadaUri }}
@@ -595,11 +759,41 @@ export function LeitorCodigoScreen({ navigation, route }) {
         />
       ) : null}
 
-      {/* Máscara spotlight: escurece as bordas e deixa o produto enquadrado no centro em destaque. */}
-      <View style={styles.camadaMascara} pointerEvents="none">
-        <View style={styles.mascaraFlex} />
-        <View style={styles.linhaCentralMascara}>
-          <View style={styles.mascaraFlex} />
+      {/* Dica objetiva discreta no topo, deixando a visão do produto livre */}
+      {!resultadoReconhecido ? (
+        <View style={styles.topoDicaContainer} pointerEvents="none">
+          <View style={styles.pilulaInstrucao}>
+            {analisando ? (
+              <ActivityIndicator size="small" color={cores.amareloOferta} />
+            ) : (
+              <Ionicons
+                name={modo === 'produto' ? 'scan-outline' : 'barcode-outline'}
+                size={15}
+                color={cores.amareloOferta}
+              />
+            )}
+            <Text style={styles.textoInstrucao} numberOfLines={1}>
+              {analisando
+                ? mensagemAnalise || 'Analisando...'
+                : modo === 'produto' && codigoBarrasPendente
+                ? `EAN ${codigoBarrasPendente} · Fotografe o rótulo`
+                : modo === 'produto'
+                ? 'Enquadre o rótulo no quadro'
+                : 'Aponte para o código de barras'}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      {/* Quadro de enquadramento centralizado na área livre acima da barra inferior */}
+      {!resultadoReconhecido ? (
+        <View
+          style={[
+            styles.areaCentralQuadro,
+            { bottom: 164 + Math.max(insets.bottom, espacamentos.sm) },
+          ]}
+          pointerEvents="none"
+        >
           <View
             style={[
               styles.janelaDestaque,
@@ -607,7 +801,6 @@ export function LeitorCodigoScreen({ navigation, route }) {
                 width: dimensoesQuadro.largura,
                 height: dimensoesQuadro.altura,
               },
-              resultadoReconhecido && styles.janelaDestaqueReconhecido,
             ]}
           >
             <View style={[styles.canto, styles.cantoTopoEsq]} />
@@ -615,7 +808,7 @@ export function LeitorCodigoScreen({ navigation, route }) {
             <View style={[styles.canto, styles.cantoBaseEsq]} />
             <View style={[styles.canto, styles.cantoBaseDir]} />
 
-            {modo === 'codigo' && !analisando && !resultadoReconhecido ? (
+            {modo === 'codigo' && !analisando ? (
               <View style={styles.guiaLaserCodigo} />
             ) : null}
 
@@ -628,107 +821,50 @@ export function LeitorCodigoScreen({ navigation, route }) {
               />
             ) : null}
           </View>
-          <View style={styles.mascaraFlex} />
         </View>
-        <View style={styles.mascaraFlexInferior} />
-      </View>
+      ) : null}
 
-      <SafeAreaView style={styles.sobreposicao} edges={['bottom']}>
-        {/* Barra superior: seletor de modo híbrido + lanterna */}
-        <View style={styles.topoControles}>
-          <View style={styles.seletorModos}>
-            <Pressable
-              onPress={() => alternarModo('produto')}
-              accessibilityRole="button"
-              accessibilityState={{ selected: modo === 'produto' }}
-              accessibilityLabel="Modo reconhecer produto em destaque por foto com IA"
-              style={[styles.abaModo, modo === 'produto' && styles.abaModoAtiva]}
-            >
-              <Ionicons
-                name="sparkles-outline"
-                size={15}
-                color={modo === 'produto' ? cores.textoClaro : '#E2E8F0'}
-              />
-              <Text style={[styles.textoAbaModo, modo === 'produto' && styles.textoAbaModoAtiva]}>
-                Produto (IA)
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => alternarModo('codigo')}
-              accessibilityRole="button"
-              accessibilityState={{ selected: modo === 'codigo' }}
-              accessibilityLabel="Modo ler código de barras"
-              style={[styles.abaModo, modo === 'codigo' && styles.abaModoAtiva]}
-            >
-              <Ionicons
-                name="barcode-outline"
-                size={16}
-                color={modo === 'codigo' ? cores.textoClaro : '#E2E8F0'}
-              />
-              <Text style={[styles.textoAbaModo, modo === 'codigo' && styles.textoAbaModoAtiva]}>
-                Código
-              </Text>
-            </Pressable>
-          </View>
-
-          <Pressable
-            onPress={() => setLanternaAtiva((atual) => !atual)}
-            accessibilityRole="button"
-            accessibilityLabel={lanternaAtiva ? 'Desligar lanterna' : 'Ligar lanterna'}
-            style={({ pressed }) => [
-              styles.botaoLanterna,
-              lanternaAtiva && styles.botaoLanternaAtiva,
-              pressed && styles.botaoPressionado,
+      {/* Painel inferior ancorado em bottom: 0 com todos os botões organizados */}
+      <View
+        style={[
+          styles.rodapeAncorado,
+          { paddingBottom: Math.max(insets.bottom, espacamentos.md) },
+        ]}
+        pointerEvents="box-none"
+      >
+        {resultadoReconhecido ? (
+          <View
+            style={[
+              styles.cartaoDestaqueContainer,
+              { maxHeight: Math.round(alturaTela * 0.64) },
             ]}
           >
-            <Ionicons
-              name={lanternaAtiva ? 'flashlight' : 'flashlight-outline'}
-              size={20}
-              color={lanternaAtiva ? '#1A242F' : cores.textoClaro}
-            />
-          </Pressable>
-        </View>
-
-        {/* Dica contextual sobre o enquadramento em destaque */}
-        {!resultadoReconhecido ? (
-          <View style={styles.pilulaInstrucao}>
-            {analisando ? (
-              <ActivityIndicator size="small" color="#34D399" />
-            ) : (
-              <Ionicons
-                name={modo === 'produto' ? 'scan-outline' : 'barcode-outline'}
-                size={16}
-                color="#34D399"
-              />
-            )}
-            <Text style={styles.textoInstrucao}>
-              {analisando
-                ? mensagemAnalise || 'Analisando produto em destaque...'
-                : modo === 'produto'
-                ? 'Centralize o produto em destaque no quadro e toque em Reconhecer'
-                : 'Aponte o quadro para o código de barras (EAN-13, EAN-8 ou UPC)'}
-            </Text>
-          </View>
-        ) : (
-          <View />
-        )}
-
-        {/* Área inferior: cartão do produto reconhecido em destaque OU controles de captura */}
-        {resultadoReconhecido ? (
-          <View style={styles.cartaoDestaqueContainer}>
             <ScrollView
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.cartaoDestaqueConteudo}
             >
-              {badgeOrigem ? (
-                <View style={[styles.badgeOrigem, badgeOrigem.estilo]}>
-                  <Ionicons name={badgeOrigem.icone} size={14} color={badgeOrigem.cor} />
-                  <Text style={[styles.textoBadgeOrigem, { color: badgeOrigem.cor }]}>
-                    {badgeOrigem.texto}
-                  </Text>
-                </View>
-              ) : null}
+              <View style={styles.topoCardReconhecido}>
+                {badgeOrigem ? (
+                  <View style={[styles.badgeOrigem, badgeOrigem.estilo]}>
+                    <Ionicons name={badgeOrigem.icone} size={13} color={badgeOrigem.cor} />
+                    <Text style={[styles.textoBadgeOrigem, { color: badgeOrigem.cor }]}>
+                      {badgeOrigem.texto}
+                    </Text>
+                  </View>
+                ) : (
+                  <View />
+                )}
+
+                <Pressable
+                  onPress={() => reiniciarLeitura()}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Fechar resultado e ler novamente"
+                  style={styles.botaoFecharCard}
+                >
+                  <Ionicons name="close" size={18} color={cores.textoSecundario} />
+                </Pressable>
+              </View>
 
               <View style={styles.cabecalhoProdutoReconhecido}>
                 {resultadoReconhecido.fotoUri ? (
@@ -741,7 +877,7 @@ export function LeitorCodigoScreen({ navigation, route }) {
                   <View style={styles.iconeMiniatura}>
                     <Ionicons
                       name={resultadoReconhecido.origem === 'ia' ? 'cube-outline' : 'barcode-outline'}
-                      size={28}
+                      size={26}
                       color={cores.primaria}
                     />
                   </View>
@@ -751,12 +887,12 @@ export function LeitorCodigoScreen({ navigation, route }) {
                   <Text style={styles.nomeReconhecido} numberOfLines={2}>
                     {resultadoReconhecido.nome ||
                       resultadoReconhecido.produtoCadastrado?.nome ||
-                      'Produto sem nome identificado'}
+                      'Produto não identificado'}
                   </Text>
 
-                  {resultadoReconhecido.marca || resultadoReconhecido.produtoCadastrado?.marca ? (
+                  {textoMarcaFabricante ? (
                     <Text style={styles.marcaReconhecida} numberOfLines={1}>
-                      Marca: {resultadoReconhecido.marca || resultadoReconhecido.produtoCadastrado?.marca}
+                      {textoMarcaFabricante}
                     </Text>
                   ) : null}
 
@@ -776,84 +912,136 @@ export function LeitorCodigoScreen({ navigation, route }) {
                         <Text style={styles.textoChipMeta}>{resultadoReconhecido.codigoBarras}</Text>
                       </View>
                     ) : null}
+
+                    {resultadoReconhecido.mercado ? (
+                      <View style={styles.chipMeta}>
+                        <Ionicons name="storefront-outline" size={12} color={cores.primariaEscura} />
+                        <Text style={styles.textoChipMeta} numberOfLines={1}>
+                          {resultadoReconhecido.mercado}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
               </View>
 
               {resultadoReconhecido.precoEtiqueta ? (
                 <View style={styles.blocoPrecoEtiqueta}>
-                  <Ionicons name="pricetag" size={16} color={cores.destaque} />
-                  <View style={styles.blocoPrecoEtiquetaTexto}>
-                    <Text style={styles.tituloPrecoEtiqueta}>
-                      Preço lido na etiqueta: {formatarReais(resultadoReconhecido.precoEtiqueta)}
-                    </Text>
+                  <View style={styles.blocoPrecoEtiquetaEsq}>
+                    <Text style={styles.rotuloPrecoEtiqueta}>Etiqueta</Text>
                     {comparacaoEtiqueta ? (
                       <Text
                         style={[
                           styles.subtituloPrecoEtiqueta,
                           comparacaoEtiqueta.tipo === 'alta' && styles.textoAlta,
-                          comparacaoEtiqueta.tipo === 'economia' && styles.textoQueda,
                         ]}
                       >
                         {comparacaoEtiqueta.texto}
                       </Text>
                     ) : null}
                   </View>
+                  <Text style={styles.valorPrecoEtiqueta}>
+                    {formatarReais(resultadoReconhecido.precoEtiqueta)}
+                  </Text>
                 </View>
               ) : null}
 
               {resultadoReconhecido.produtoCadastrado ? (
-                <View style={styles.blocoHistoricoEncontrado}>
-                  <View style={styles.topoHistoricoEncontrado}>
-                    <Ionicons name="analytics-outline" size={16} color={cores.primariaEscura} />
-                    <Text style={styles.tituloHistoricoEncontrado}>
-                      Encontrado no seu histórico ({resultadoReconhecido.produtoCadastrado.totalRegistros}{' '}
-                      {resultadoReconhecido.produtoCadastrado.totalRegistros === 1
-                        ? 'registro'
-                        : 'registros'}
-                      )
+                <View style={styles.gradeHistoricoCompacta}>
+                  <View style={styles.caixaMetricaHistorico}>
+                    <Text style={styles.rotuloMetricaHist}>Último preço</Text>
+                    <Text style={styles.valorMetricaHist}>
+                      {formatarReais(resultadoReconhecido.produtoCadastrado.ultimoPreco)}
+                    </Text>
+                    <Text style={styles.subMetricaHist} numberOfLines={1}>
+                      {resultadoReconhecido.produtoCadastrado.ultimoMercado}
                     </Text>
                   </View>
 
-                  <Text style={styles.linhaHistorico}>
-                    Último preço:{' '}
-                    <Text style={styles.negrito}>
-                      {formatarReais(resultadoReconhecido.produtoCadastrado.ultimoPreco)}
-                    </Text>{' '}
-                    em {resultadoReconhecido.produtoCadastrado.ultimoMercado} (
-                    {formatarDataBR(resultadoReconhecido.produtoCadastrado.ultimaData)})
-                  </Text>
-
-                  <Text style={styles.linhaHistorico}>
-                    Melhor preço:{' '}
-                    <Text style={styles.textoMelhor}>
+                  <View style={styles.caixaMetricaHistorico}>
+                    <Text style={styles.rotuloMetricaHist}>Mais barato</Text>
+                    <Text style={styles.valorMetricaHistMelhor}>
                       {formatarReais(resultadoReconhecido.produtoCadastrado.menorPrecoBase)}/
                       {resultadoReconhecido.produtoCadastrado.unidadeBase}
-                    </Text>{' '}
-                    em {resultadoReconhecido.produtoCadastrado.melhorMercado}
-                  </Text>
+                    </Text>
+                    <Text style={styles.subMetricaHist} numberOfLines={1}>
+                      {resultadoReconhecido.produtoCadastrado.melhorMercado}
+                    </Text>
+                  </View>
                 </View>
-              ) : (
+              ) : resultadoReconhecido.observacao ? (
                 <View style={styles.blocoProdutoNovo}>
-                  <Ionicons name="sparkles-outline" size={15} color={cores.primaria} />
-                  <Text style={styles.textoProdutoNovo}>
-                    {resultadoReconhecido.observacao ||
-                      'Produto novo — pronto para cadastrar no seu histórico.'}
+                  <Ionicons name="sparkles-outline" size={14} color={cores.primaria} />
+                  <Text style={styles.textoProdutoNovo} numberOfLines={2}>
+                    {resultadoReconhecido.observacao}
                   </Text>
                 </View>
-              )}
+              ) : null}
+
+              {Array.isArray(resultadoReconhecido.textosLidos) &&
+              resultadoReconhecido.textosLidos.length > 0 ? (
+                <View style={styles.blocoTextosLidos}>
+                  <Text style={styles.tituloTextosLidos}>Lido na embalagem</Text>
+                  <View style={styles.listaChipsTextosLidos}>
+                    {resultadoReconhecido.textosLidos.slice(0, 5).map((trecho, idx) => (
+                      <View key={`${trecho}-${idx}`} style={styles.chipTextoLido}>
+                        <Text style={styles.textoChipLido} numberOfLines={1}>
+                          {trecho}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              {Array.isArray(resultadoReconhecido.produtosSemelhantes) &&
+              resultadoReconhecido.produtosSemelhantes.length > 1 ? (
+                <View style={styles.blocoSemelhantesCard}>
+                  <Text style={styles.rotuloSemelhantesCard}>Semelhantes cadastrados</Text>
+                  <View style={styles.listaSemelhantesCard}>
+                    {resultadoReconhecido.produtosSemelhantes.slice(0, 3).map(({ produto }) => {
+                      const selecionado =
+                        resultadoReconhecido.produtoCadastrado?.chave === produto.chave;
+                      return (
+                        <Pressable
+                          key={produto.chave}
+                          onPress={() => selecionarProdutoSemelhanteNoCard(produto)}
+                          accessibilityRole="button"
+                          style={({ pressed }) => [
+                            styles.chipSemelhanteCard,
+                            selecionado && styles.chipSemelhanteCardAtivo,
+                            pressed && styles.botaoPressionado,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.textoChipSemelhanteCard,
+                              selecionado && styles.textoChipSemelhanteCardAtivo,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {produto.nome}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
 
               <Pressable
                 onPress={usarProdutoNoRegistro}
                 accessibilityRole="button"
-                accessibilityLabel="Usar produto reconhecido no formulário de registro"
+                accessibilityLabel="Usar dados no formulário de registro"
                 style={({ pressed }) => [
                   styles.botaoAcaoUsar,
                   pressed && styles.botaoPressionado,
                 ]}
               >
-                <Ionicons name="checkmark-circle-outline" size={20} color={cores.textoClaro} />
-                <Text style={styles.textoBotaoUsar}>Usar no registro</Text>
+                <Ionicons name="checkmark-circle" size={19} color={cores.textoClaro} />
+                <Text style={styles.textoBotaoUsar} numberOfLines={1}>
+                  Usar no registro
+                </Text>
               </Pressable>
 
               <View style={styles.linhaAcoesSecundariasCard}>
@@ -861,41 +1049,51 @@ export function LeitorCodigoScreen({ navigation, route }) {
                   <Pressable
                     onPress={abrirHistoricoProduto}
                     accessibilityRole="button"
-                    accessibilityLabel="Ver histórico completo deste produto"
+                    accessibilityLabel="Ver histórico deste produto"
                     style={({ pressed }) => [
                       styles.botaoSecundarioCard,
                       pressed && styles.botaoPressionado,
                     ]}
                   >
-                    <Ionicons name="time-outline" size={17} color={cores.primariaEscura} />
-                    <Text style={styles.textoBotaoSecundarioCard}>Ver histórico</Text>
+                    <Ionicons name="time-outline" size={16} color={cores.primariaEscura} />
+                    <Text style={styles.textoBotaoSecundarioCard} numberOfLines={1}>
+                      Histórico
+                    </Text>
                   </Pressable>
                 ) : resultadoReconhecido.origem === 'ean_novo' && iaConfigurada ? (
                   <Pressable
-                    onPress={() => reiniciarLeitura('produto')}
+                    onPress={() =>
+                      reiniciarLeitura('produto', {
+                        manterCodigoBarras: resultadoReconhecido.codigoBarras,
+                      })
+                    }
                     accessibilityRole="button"
-                    accessibilityLabel="Reconhecer o rótulo deste produto com IA"
+                    accessibilityLabel="Ler rótulo com IA"
                     style={({ pressed }) => [
                       styles.botaoSecundarioCard,
                       pressed && styles.botaoPressionado,
                     ]}
                   >
-                    <Ionicons name="sparkles-outline" size={17} color={cores.primariaEscura} />
-                    <Text style={styles.textoBotaoSecundarioCard}>Ler rótulo (IA)</Text>
+                    <Ionicons name="sparkles" size={15} color={cores.primariaEscura} />
+                    <Text style={styles.textoBotaoSecundarioCard} numberOfLines={1}>
+                      Ler rótulo
+                    </Text>
                   </Pressable>
                 ) : null}
 
                 <Pressable
                   onPress={() => reiniciarLeitura()}
                   accessibilityRole="button"
-                  accessibilityLabel="Ler outro produto com a câmera"
+                  accessibilityLabel="Ler outro produto"
                   style={({ pressed }) => [
                     styles.botaoLerNovamente,
                     pressed && styles.botaoPressionado,
                   ]}
                 >
-                  <Ionicons name="refresh-outline" size={17} color={cores.texto} />
-                  <Text style={styles.textoBotaoLerNovamente}>Ler novamente</Text>
+                  <Ionicons name="refresh" size={16} color={cores.texto} />
+                  <Text style={styles.textoBotaoLerNovamente} numberOfLines={1}>
+                    Ler outro
+                  </Text>
                 </Pressable>
               </View>
             </ScrollView>
@@ -910,22 +1108,35 @@ export function LeitorCodigoScreen({ navigation, route }) {
                 ]}
               >
                 <View style={styles.cabecalhoAviso}>
-                  <Ionicons
-                    name={
-                      avisoCamera.tipo === 'config'
-                        ? 'key-outline'
-                        : avisoCamera.tipo === 'erro'
-                        ? 'alert-circle-outline'
-                        : 'information-circle-outline'
-                    }
-                    size={18}
-                    color={avisoCamera.tipo === 'erro' ? cores.erro : cores.destaque}
-                  />
-                  <Text style={styles.tituloAviso}>{avisoCamera.titulo}</Text>
+                  <View style={styles.tituloAvisoGrupo}>
+                    <Ionicons
+                      name={
+                        avisoCamera.tipo === 'config'
+                          ? 'key-outline'
+                          : avisoCamera.tipo === 'erro'
+                          ? 'alert-circle-outline'
+                          : 'information-circle-outline'
+                      }
+                      size={17}
+                      color={avisoCamera.tipo === 'erro' ? cores.erro : cores.destaque}
+                    />
+                    <Text style={styles.tituloAviso}>{avisoCamera.titulo}</Text>
+                  </View>
+
+                  <Pressable
+                    onPress={() => setAvisoCamera(null)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Fechar aviso"
+                    style={styles.botaoFecharAviso}
+                  >
+                    <Ionicons name="close" size={16} color={cores.textoSecundario} />
+                  </Pressable>
                 </View>
+
                 <Text style={styles.textoAviso}>{avisoCamera.mensagem}</Text>
 
-                {avisoCamera.tipo === 'config' ? (
+                {avisoCamera.tipo === 'config' || avisoCamera.tipo === 'erro' ? (
                   <Pressable
                     onPress={() => alternarModo('codigo')}
                     accessibilityRole="button"
@@ -934,53 +1145,142 @@ export function LeitorCodigoScreen({ navigation, route }) {
                       pressed && styles.botaoPressionado,
                     ]}
                   >
-                    <Ionicons name="barcode-outline" size={16} color={cores.textoClaro} />
-                    <Text style={styles.textoBotaoTrocarCodigo}>Usar código de barras</Text>
+                    <Ionicons name="barcode-outline" size={15} color={cores.textoClaro} />
+                    <Text style={styles.textoBotaoTrocarCodigo}>Usar código</Text>
                   </Pressable>
                 ) : null}
               </View>
             ) : null}
 
-            <View style={styles.linhaControlesInferiores}>
-              <Pressable
-                onPress={() => navigation.goBack()}
-                accessibilityRole="button"
-                accessibilityLabel="Cancelar e voltar"
-                style={({ pressed }) => [
-                  styles.botaoCancelar,
-                  pressed && styles.botaoPressionado,
-                ]}
-              >
-                <Ionicons name="close" size={20} color={cores.textoClaro} />
-                <Text style={styles.textoBotaoCancelar}>Cancelar</Text>
-              </Pressable>
+            <View style={styles.dockInferior}>
+              <View style={styles.linhaModosEUtilidades}>
+                <View style={styles.seletorModos}>
+                  <Pressable
+                    onPress={() => alternarModo('produto')}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: modo === 'produto' }}
+                    accessibilityLabel="Modo reconhecer produto por foto"
+                    style={[styles.abaModo, modo === 'produto' && styles.abaModoAtiva]}
+                  >
+                    <Ionicons
+                      name="sparkles"
+                      size={14}
+                      color={modo === 'produto' ? cores.verdeNoite : '#E2E8F0'}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.textoAbaModo, modo === 'produto' && styles.textoAbaModoAtiva]}
+                    >
+                      Produto
+                    </Text>
+                  </Pressable>
 
-              {modo === 'produto' ? (
+                  <Pressable
+                    onPress={() => alternarModo('codigo')}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: modo === 'codigo' }}
+                    accessibilityLabel="Modo ler código de barras"
+                    style={[styles.abaModo, modo === 'codigo' && styles.abaModoAtiva]}
+                  >
+                    <Ionicons
+                      name="barcode-outline"
+                      size={15}
+                      color={modo === 'codigo' ? cores.verdeNoite : '#E2E8F0'}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.textoAbaModo, modo === 'codigo' && styles.textoAbaModoAtiva]}
+                    >
+                      Código
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <View style={styles.grupoUtilidades}>
+                  <Pressable
+                    onPress={() => setIndiceZoom((atual) => (atual + 1) % NIVEIS_ZOOM.length)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Zoom ${NIVEIS_ZOOM[indiceZoom].rotulo}`}
+                    style={({ pressed }) => [
+                      styles.botaoUtilidade,
+                      indiceZoom > 0 && styles.botaoUtilidadeAtivo,
+                      pressed && styles.botaoPressionado,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.textoBotaoZoom,
+                        indiceZoom > 0 && styles.textoBotaoZoomAtivo,
+                      ]}
+                    >
+                      {NIVEIS_ZOOM[indiceZoom].rotulo}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => setLanternaAtiva((atual) => !atual)}
+                    accessibilityRole="button"
+                    accessibilityLabel={lanternaAtiva ? 'Desligar lanterna' : 'Ligar lanterna'}
+                    style={({ pressed }) => [
+                      styles.botaoUtilidade,
+                      lanternaAtiva && styles.botaoUtilidadeAtivo,
+                      pressed && styles.botaoPressionado,
+                    ]}
+                  >
+                    <Ionicons
+                      name={lanternaAtiva ? 'flashlight' : 'flashlight-outline'}
+                      size={18}
+                      color={lanternaAtiva ? cores.verdeNoite : cores.textoClaro}
+                    />
+                  </Pressable>
+                </View>
+              </View>
+
+              <View style={styles.linhaControlesInferiores}>
                 <Pressable
-                  onPress={capturarEReconhecerProduto}
-                  disabled={analisando}
+                  onPress={() => navigation.goBack()}
                   accessibilityRole="button"
-                  accessibilityLabel="Capturar e reconhecer o produto em destaque"
+                  accessibilityLabel="Cancelar e voltar"
                   style={({ pressed }) => [
-                    styles.botaoCapturar,
-                    analisando && styles.botaoDesabilitado,
+                    modo === 'produto' ? styles.botaoFecharRedondo : styles.botaoCancelarPilula,
                     pressed && styles.botaoPressionado,
                   ]}
                 >
-                  {analisando ? (
-                    <ActivityIndicator size="small" color={cores.textoClaro} />
-                  ) : (
-                    <Ionicons name="camera" size={20} color={cores.textoClaro} />
-                  )}
-                  <Text style={styles.textoBotaoCapturar}>
-                    {analisando ? 'Reconhecendo...' : 'Reconhecer produto'}
-                  </Text>
+                  <Ionicons name="close" size={22} color={cores.textoClaro} />
+                  {modo !== 'produto' ? (
+                    <Text style={styles.textoBotaoCancelar} numberOfLines={1}>
+                      Cancelar
+                    </Text>
+                  ) : null}
                 </Pressable>
-              ) : null}
+
+                {modo === 'produto' ? (
+                  <Pressable
+                    onPress={capturarEReconhecerProduto}
+                    disabled={analisando}
+                    accessibilityRole="button"
+                    accessibilityLabel="Capturar e reconhecer produto"
+                    style={({ pressed }) => [
+                      styles.botaoCapturar,
+                      analisando && styles.botaoDesabilitado,
+                      pressed && styles.botaoPressionado,
+                    ]}
+                  >
+                    {analisando ? (
+                      <ActivityIndicator size="small" color={cores.textoClaro} />
+                    ) : (
+                      <Ionicons name="camera" size={20} color={cores.amareloOferta} />
+                    )}
+                    <Text style={styles.textoBotaoCapturar} numberOfLines={1}>
+                      {analisando ? 'Analisando...' : 'Reconhecer'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
           </View>
         )}
-      </SafeAreaView>
+      </View>
     </View>
   );
 }
@@ -994,32 +1294,32 @@ const styles = StyleSheet.create({
     padding: espacamentos.xl,
   },
   iconePermissao: {
-    width: 80,
-    height: 80,
-    borderRadius: bordas.pilula,
-    backgroundColor: cores.primariaClara,
+    width: 76,
+    height: 76,
+    borderRadius: 20,
+    backgroundColor: cores.hortela,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: espacamentos.md,
   },
   tituloPermissao: {
     fontSize: tipografia.subtitulo,
-    fontWeight: '700',
+    fontWeight: '800',
     color: cores.texto,
     textAlign: 'center',
-    marginBottom: espacamentos.sm,
+    marginBottom: espacamentos.xs,
   },
   textoCentral: {
     fontSize: tipografia.corpo,
     color: cores.textoSecundario,
     textAlign: 'center',
-    lineHeight: 22,
+    lineHeight: 21,
     marginBottom: espacamentos.lg,
   },
   botaoPrimario: {
-    minHeight: TAMANHO_MINIMO_TOQUE,
+    minHeight: TAMANHO_MINIMO_TOQUE + 4,
     paddingHorizontal: espacamentos.xl,
-    borderRadius: bordas.media,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.primaria,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1029,10 +1329,10 @@ const styles = StyleSheet.create({
   textoBotaoPrimario: {
     color: cores.textoClaro,
     fontSize: tipografia.corpo,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   botaoSecundario: {
-    marginTop: espacamentos.md,
+    marginTop: espacamentos.sm,
     minHeight: TAMANHO_MINIMO_TOQUE,
     paddingHorizontal: espacamentos.lg,
     alignItems: 'center',
@@ -1045,40 +1345,136 @@ const styles = StyleSheet.create({
   },
   containerCamera: {
     flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: '#000000',
+    position: 'relative',
   },
-  camadaMascara: {
-    ...StyleSheet.absoluteFillObject,
+  topoDicaContainer: {
+    position: 'absolute',
+    top: espacamentos.md,
+    left: espacamentos.md,
+    right: espacamentos.md,
+    alignItems: 'center',
   },
-  mascaraFlex: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
-  },
-  mascaraFlexInferior: {
-    flex: 1.35,
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
-  },
-  linhaCentralMascara: {
+  pilulaInstrucao: {
+    maxWidth: '100%',
+    minHeight: 38,
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 7,
+    backgroundColor: 'rgba(18, 38, 28, 0.84)',
+    paddingHorizontal: espacamentos.md,
+    paddingVertical: 8,
+    borderRadius: bordas.pilula,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 200, 61, 0.4)',
+  },
+  textoInstrucao: {
+    color: cores.textoClaro,
+    fontSize: tipografia.micro,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  areaCentralQuadro: {
+    position: 'absolute',
+    top: 60,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rodapeAncorado: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: espacamentos.md,
+  },
+  dockInferior: {
+    backgroundColor: 'rgba(18, 38, 28, 0.88)',
+    borderRadius: bordas.extraGrande,
+    padding: espacamentos.md,
+    gap: espacamentos.sm,
+    borderWidth: 1,
+    borderColor: 'rgba(207, 232, 216, 0.2)',
+  },
+  linhaModosEUtilidades: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espacamentos.sm,
+  },
+  seletorModos: {
+    flex: 1,
+    flexDirection: 'row',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderRadius: bordas.pilula,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(207, 232, 216, 0.16)',
+  },
+  abaModo: {
+    flex: 1,
+    minHeight: 38,
+    borderRadius: bordas.pilula,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: espacamentos.sm,
+  },
+  abaModoAtiva: {
+    backgroundColor: cores.amareloOferta,
+  },
+  textoAbaModo: {
+    fontSize: tipografia.pequeno,
+    fontWeight: '800',
+    color: '#E2E8F0',
+  },
+  textoAbaModoAtiva: {
+    color: cores.verdeNoite,
+  },
+  grupoUtilidades: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  botaoUtilidade: {
+    width: 42,
+    height: 42,
+    borderRadius: bordas.pilula,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+    borderWidth: 1,
+    borderColor: 'rgba(207, 232, 216, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  botaoUtilidadeAtivo: {
+    backgroundColor: cores.amareloOferta,
+    borderColor: cores.amareloOferta,
+  },
+  textoBotaoZoom: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: cores.textoClaro,
+    fontVariant: ['tabular-nums'],
+  },
+  textoBotaoZoomAtivo: {
+    color: cores.verdeNoite,
   },
   janelaDestaque: {
     borderRadius: bordas.grande,
     borderWidth: 1.5,
-    borderColor: 'rgba(52, 211, 153, 0.55)',
+    borderColor: 'rgba(255, 200, 61, 0.45)',
     backgroundColor: 'transparent',
     overflow: 'hidden',
     position: 'relative',
-  },
-  janelaDestaqueReconhecido: {
-    borderColor: '#34D399',
-    borderWidth: 2.5,
   },
   canto: {
     position: 'absolute',
     width: 28,
     height: 28,
-    borderColor: '#34D399',
+    borderColor: cores.amareloOferta,
   },
   cantoTopoEsq: {
     top: -1,
@@ -1114,7 +1510,7 @@ const styles = StyleSheet.create({
     right: 16,
     top: '50%',
     height: 2,
-    backgroundColor: 'rgba(52, 211, 153, 0.85)',
+    backgroundColor: 'rgba(255, 200, 61, 0.9)',
   },
   linhaVarredura: {
     position: 'absolute',
@@ -1122,100 +1518,24 @@ const styles = StyleSheet.create({
     right: 10,
     height: 3,
     borderRadius: bordas.pilula,
-    backgroundColor: '#34D399',
-    shadowColor: '#34D399',
+    backgroundColor: cores.amareloOferta,
+    shadowColor: cores.amareloOferta,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 0.9,
     shadowRadius: 8,
     elevation: 4,
   },
-  sobreposicao: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'space-between',
-    paddingHorizontal: espacamentos.lg,
-    paddingTop: espacamentos.md,
-    paddingBottom: espacamentos.lg,
-  },
-  topoControles: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: espacamentos.sm,
-  },
-  seletorModos: {
-    flex: 1,
-    flexDirection: 'row',
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    borderRadius: bordas.pilula,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
-  },
-  abaModo: {
-    flex: 1,
-    minHeight: 38,
-    borderRadius: bordas.pilula,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: espacamentos.sm,
-  },
-  abaModoAtiva: {
-    backgroundColor: cores.primaria,
-  },
-  textoAbaModo: {
-    fontSize: tipografia.pequeno,
-    fontWeight: '700',
-    color: '#E2E8F0',
-  },
-  textoAbaModoAtiva: {
-    color: cores.textoClaro,
-  },
-  botaoLanterna: {
-    width: TAMANHO_MINIMO_TOQUE,
-    height: TAMANHO_MINIMO_TOQUE,
-    borderRadius: bordas.pilula,
-    backgroundColor: 'rgba(15, 23, 42, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  botaoLanternaAtiva: {
-    backgroundColor: '#FDE68A',
-    borderColor: '#F59E0B',
-  },
-  pilulaInstrucao: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: espacamentos.sm,
-    backgroundColor: 'rgba(15, 23, 42, 0.8)',
-    paddingHorizontal: espacamentos.md,
-    paddingVertical: espacamentos.sm,
-    borderRadius: bordas.pilula,
-    borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.35)',
-    marginTop: espacamentos.xs,
-    maxWidth: '96%',
-  },
-  textoInstrucao: {
-    color: cores.textoClaro,
-    fontSize: tipografia.micro,
-    fontWeight: '600',
-    flexShrink: 1,
-  },
   areaInferiorControles: {
-    gap: espacamentos.md,
+    gap: espacamentos.sm,
   },
   cartaoAviso: {
-    backgroundColor: 'rgba(255, 255, 255, 0.96)',
-    borderRadius: bordas.media,
+    backgroundColor: 'rgba(255, 255, 255, 0.97)',
+    borderRadius: bordas.grande,
     padding: espacamentos.md,
     borderLeftWidth: 4,
-    borderLeftColor: cores.destaque,
-    gap: espacamentos.xs,
+    borderLeftColor: cores.amareloOferta,
+    gap: 6,
+    ...sombras.flutuante,
   },
   cartaoAvisoErro: {
     borderLeftColor: cores.erro,
@@ -1223,22 +1543,37 @@ const styles = StyleSheet.create({
   cabecalhoAviso: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: espacamentos.sm,
+  },
+  tituloAvisoGrupo: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
+    flex: 1,
   },
   tituloAviso: {
     fontSize: tipografia.pequeno,
     fontWeight: '800',
     color: cores.texto,
   },
+  botaoFecharAviso: {
+    width: 26,
+    height: 26,
+    borderRadius: bordas.pilula,
+    backgroundColor: cores.fundo,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   textoAviso: {
     fontSize: tipografia.micro,
     color: cores.textoSecundario,
-    lineHeight: 18,
+    lineHeight: 17,
   },
   botaoTrocarCodigo: {
-    marginTop: espacamentos.xs,
+    marginTop: 2,
     alignSelf: 'flex-start',
-    minHeight: 36,
+    minHeight: 34,
     paddingHorizontal: espacamentos.md,
     borderRadius: bordas.pilula,
     backgroundColor: cores.primaria,
@@ -1257,13 +1592,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: espacamentos.sm,
   },
-  botaoCancelar: {
-    minHeight: 50,
-    paddingHorizontal: espacamentos.lg,
+  botaoFecharRedondo: {
+    width: 52,
+    height: 52,
     borderRadius: bordas.pilula,
-    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    backgroundColor: 'rgba(18, 38, 28, 0.86)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+    borderColor: 'rgba(207, 232, 216, 0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  botaoCancelarPilula: {
+    minHeight: 50,
+    paddingHorizontal: espacamentos.xl,
+    borderRadius: bordas.pilula,
+    backgroundColor: 'rgba(18, 38, 28, 0.86)',
+    borderWidth: 1,
+    borderColor: 'rgba(207, 232, 216, 0.25)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1276,7 +1621,7 @@ const styles = StyleSheet.create({
   },
   botaoCapturar: {
     flex: 1,
-    minHeight: 50,
+    minHeight: 52,
     paddingHorizontal: espacamentos.lg,
     borderRadius: bordas.pilula,
     backgroundColor: cores.primaria,
@@ -1285,7 +1630,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: espacamentos.sm,
     borderWidth: 2,
-    borderColor: '#34D399',
+    borderColor: cores.amareloOferta,
+    ...sombras.flutuante,
   },
   textoBotaoCapturar: {
     color: cores.textoClaro,
@@ -1294,33 +1640,45 @@ const styles = StyleSheet.create({
   },
   cartaoDestaqueContainer: {
     backgroundColor: cores.superficie,
-    borderRadius: bordas.grande,
-    maxHeight: '62%',
+    borderRadius: bordas.extraGrande,
     borderWidth: 1,
     borderColor: cores.borda,
-    ...sombras.cartao,
+    ...sombras.flutuante,
   },
   cartaoDestaqueConteudo: {
     padding: espacamentos.md,
     gap: espacamentos.sm,
   },
+  topoCardReconhecido: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: espacamentos.sm,
+  },
+  botaoFecharCard: {
+    width: 30,
+    height: 30,
+    borderRadius: bordas.pilula,
+    backgroundColor: cores.fundo,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   badgeOrigem: {
-    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: espacamentos.sm,
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: bordas.pilula,
   },
   badgeIa: {
-    backgroundColor: cores.primariaClara,
+    backgroundColor: cores.hortela,
   },
   badgeSucesso: {
     backgroundColor: cores.sucessoClaro,
   },
   badgeAviso: {
-    backgroundColor: cores.destaqueClaro,
+    backgroundColor: cores.amareloOferta,
   },
   textoBadgeOrigem: {
     fontSize: 11,
@@ -1332,18 +1690,18 @@ const styles = StyleSheet.create({
     gap: espacamentos.md,
   },
   miniaturaProduto: {
-    width: 64,
-    height: 64,
+    width: 60,
+    height: 60,
     borderRadius: bordas.media,
     backgroundColor: cores.fundo,
     borderWidth: 1,
     borderColor: cores.borda,
   },
   iconeMiniatura: {
-    width: 64,
-    height: 64,
+    width: 60,
+    height: 60,
     borderRadius: bordas.media,
-    backgroundColor: cores.primariaClara,
+    backgroundColor: cores.hortela,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1354,6 +1712,7 @@ const styles = StyleSheet.create({
   nomeReconhecido: {
     fontSize: tipografia.subtitulo,
     fontWeight: '800',
+    letterSpacing: -0.2,
     color: cores.texto,
   },
   marcaReconhecida: {
@@ -1364,7 +1723,7 @@ const styles = StyleSheet.create({
   linhaChipsMeta: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 5,
     marginTop: 2,
   },
   chipMeta: {
@@ -1372,7 +1731,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     backgroundColor: cores.fundo,
-    borderRadius: bordas.pequena,
+    borderRadius: bordas.pilula,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderWidth: 1,
@@ -1386,84 +1745,156 @@ const styles = StyleSheet.create({
   blocoPrecoEtiqueta: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: espacamentos.sm,
-    backgroundColor: cores.destaqueClaro,
+    backgroundColor: cores.amareloOferta,
     borderRadius: bordas.media,
-    padding: espacamentos.sm,
+    paddingHorizontal: espacamentos.md,
+    paddingVertical: espacamentos.sm,
   },
-  blocoPrecoEtiquetaTexto: {
+  blocoPrecoEtiquetaEsq: {
     flex: 1,
   },
-  tituloPrecoEtiqueta: {
-    fontSize: tipografia.pequeno,
+  rotuloPrecoEtiqueta: {
+    fontSize: 11,
     fontWeight: '800',
-    color: cores.texto,
+    color: cores.verdeNoite,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
   },
   subtituloPrecoEtiqueta: {
-    fontSize: tipografia.micro,
+    fontSize: 12,
     fontWeight: '700',
-    color: cores.textoSecundario,
+    color: cores.verdeNoite,
     marginTop: 1,
+  },
+  valorPrecoEtiqueta: {
+    fontSize: 20,
+    ...estilosTipografia.preco,
+    color: cores.verdeNoite,
   },
   textoAlta: {
     color: cores.erro,
   },
-  textoQueda: {
-    color: cores.sucesso,
+  gradeHistoricoCompacta: {
+    flexDirection: 'row',
+    gap: espacamentos.sm,
   },
-  blocoHistoricoEncontrado: {
+  caixaMetricaHistorico: {
+    flex: 1,
     backgroundColor: cores.fundo,
     borderRadius: bordas.media,
-    padding: espacamentos.sm,
     borderWidth: 1,
-    borderColor: cores.primaria,
-    gap: 3,
+    borderColor: cores.bordaSuave,
+    paddingHorizontal: espacamentos.sm,
+    paddingVertical: espacamentos.sm,
+    gap: 2,
   },
-  topoHistoricoEncontrado: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    marginBottom: 2,
-  },
-  tituloHistoricoEncontrado: {
-    fontSize: tipografia.micro,
-    fontWeight: '800',
-    color: cores.primariaEscura,
-  },
-  linhaHistorico: {
-    fontSize: tipografia.micro,
-    color: cores.texto,
-    lineHeight: 17,
-  },
-  negrito: {
+  rotuloMetricaHist: {
+    fontSize: 10,
     fontWeight: '700',
+    color: cores.textoSecundario,
+    textTransform: 'uppercase',
   },
-  textoMelhor: {
-    fontWeight: '800',
-    color: cores.sucesso,
+  valorMetricaHist: {
+    fontSize: tipografia.corpo,
+    ...estilosTipografia.preco,
+    color: cores.texto,
+  },
+  valorMetricaHistMelhor: {
+    fontSize: tipografia.corpo,
+    ...estilosTipografia.preco,
+    color: cores.primaria,
+  },
+  subMetricaHist: {
+    fontSize: 11,
+    color: cores.textoSecundario,
+    fontWeight: '500',
   },
   blocoProdutoNovo: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: espacamentos.xs,
-    backgroundColor: cores.fundo,
+    gap: 6,
+    backgroundColor: cores.primariaClara,
     borderRadius: bordas.media,
-    padding: espacamentos.sm,
+    paddingHorizontal: espacamentos.sm,
+    paddingVertical: 7,
   },
   textoProdutoNovo: {
     flex: 1,
-    fontSize: tipografia.micro,
+    fontSize: 12,
+    fontWeight: '600',
+    color: cores.primariaEscura,
+  },
+  blocoTextosLidos: {
+    gap: 5,
+  },
+  tituloTextosLidos: {
+    fontSize: 11,
+    fontWeight: '700',
     color: cores.textoSecundario,
-    lineHeight: 17,
+  },
+  listaChipsTextosLidos: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 5,
+  },
+  chipTextoLido: {
+    maxWidth: '100%',
+    backgroundColor: cores.fundo,
+    borderWidth: 1,
+    borderColor: cores.bordaSuave,
+    borderRadius: bordas.pequena,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  textoChipLido: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: cores.texto,
+  },
+  blocoSemelhantesCard: {
+    gap: 5,
+  },
+  rotuloSemelhantesCard: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: cores.textoSecundario,
+  },
+  listaSemelhantesCard: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  chipSemelhanteCard: {
+    maxWidth: '100%',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: bordas.pilula,
+    backgroundColor: cores.fundo,
+    borderWidth: 1,
+    borderColor: cores.borda,
+  },
+  chipSemelhanteCardAtivo: {
+    backgroundColor: cores.hortela,
+    borderColor: cores.primaria,
+  },
+  textoChipSemelhanteCard: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: cores.texto,
+  },
+  textoChipSemelhanteCardAtivo: {
+    color: cores.primariaEscura,
   },
   botaoAcaoUsar: {
-    minHeight: TAMANHO_MINIMO_TOQUE,
-    borderRadius: bordas.media,
+    minHeight: TAMANHO_MINIMO_TOQUE + 4,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.primaria,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: espacamentos.xs,
+    gap: 6,
     paddingHorizontal: espacamentos.lg,
   },
   textoBotaoUsar: {
@@ -1478,12 +1909,12 @@ const styles = StyleSheet.create({
   botaoSecundarioCard: {
     flex: 1,
     minHeight: TAMANHO_MINIMO_TOQUE,
-    borderRadius: bordas.media,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.primariaClara,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
     paddingHorizontal: espacamentos.sm,
   },
   textoBotaoSecundarioCard: {
@@ -1494,14 +1925,14 @@ const styles = StyleSheet.create({
   botaoLerNovamente: {
     flex: 1,
     minHeight: TAMANHO_MINIMO_TOQUE,
-    borderRadius: bordas.media,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.fundo,
     borderWidth: 1,
     borderColor: cores.borda,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    gap: 5,
     paddingHorizontal: espacamentos.sm,
   },
   textoBotaoLerNovamente: {

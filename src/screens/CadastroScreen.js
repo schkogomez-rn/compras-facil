@@ -21,8 +21,16 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CampoTexto } from '../components/CampoTexto';
+import { LogoCestinha } from '../components/LogoCestinha';
 import { useAuth } from '../context/AuthContext';
-import { bordas, cores, espacamentos, TAMANHO_MINIMO_TOQUE, tipografia } from '../theme';
+import {
+  bordas,
+  cores,
+  espacamentos,
+  sombras,
+  TAMANHO_MINIMO_TOQUE,
+  tipografia,
+} from '../theme';
 
 export function CadastroScreen({ navigation }) {
   const { cadastrar } = useAuth();
@@ -87,10 +95,15 @@ export function CadastroScreen({ navigation }) {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.cartaoFormulario}>
-            <Text style={styles.titulo}>Criar conta</Text>
-            <Text style={styles.subtitulo}>
-              Suas compras e seu orçamento mensal ficam protegidos por usuário no Supabase (RLS).
-            </Text>
+            <View style={styles.topoCadastro}>
+              <LogoCestinha tamanho={44} variante="verde" />
+              <View style={styles.topoTextoCadastro}>
+                <Text style={styles.titulo}>Criar conta</Text>
+                <Text style={styles.subtitulo}>
+                  Compare preços e economize em todas as compras.
+                </Text>
+              </View>
+            </View>
 
             <CampoTexto
               rotulo="Nome *"
@@ -195,18 +208,28 @@ const styles = StyleSheet.create({
     padding: espacamentos.lg,
     borderWidth: 1,
     borderColor: cores.borda,
+    ...sombras.cartao,
+  },
+  topoCadastro: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espacamentos.md,
+    marginBottom: espacamentos.lg,
+  },
+  topoTextoCadastro: {
+    flex: 1,
   },
   titulo: {
     fontSize: tipografia.titulo,
     fontWeight: '800',
+    letterSpacing: -0.3,
     color: cores.texto,
   },
   subtitulo: {
     fontSize: tipografia.pequeno,
     color: cores.textoSecundario,
-    marginTop: 4,
-    marginBottom: espacamentos.lg,
-    lineHeight: 20,
+    marginTop: 2,
+    lineHeight: 19,
   },
   caixaErro: {
     flexDirection: 'row',
@@ -224,8 +247,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   botaoPrimario: {
-    minHeight: 50,
-    borderRadius: bordas.media,
+    minHeight: 52,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.primaria,
     flexDirection: 'row',
     alignItems: 'center',

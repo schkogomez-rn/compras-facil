@@ -36,8 +36,8 @@ export function CartaoProduto({ produto, variacao, aoPressionar }) {
         </View>
 
         <View style={styles.seloMelhorPreco}>
-          <Ionicons name="trophy" size={14} color={cores.sucesso} />
-          <Text style={styles.textoSelo}>Melhor preço</Text>
+          <Ionicons name="trophy" size={13} color={cores.verdeNoite} />
+          <Text style={styles.textoSelo}>Mais barato</Text>
         </View>
       </View>
 
@@ -116,15 +116,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: cores.sucessoClaro,
-    paddingHorizontal: espacamentos.sm,
-    paddingVertical: espacamentos.xs,
+    backgroundColor: cores.amareloOferta,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: bordas.pilula,
   },
   textoSelo: {
     fontSize: tipografia.micro,
-    fontWeight: '700',
-    color: cores.sucesso,
+    fontWeight: '800',
+    color: cores.verdeNoite,
   },
   linhaPreco: {
     flexDirection: 'row',

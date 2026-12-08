@@ -26,6 +26,7 @@ import {
   bordas,
   cores,
   espacamentos,
+  estilosTipografia,
   sombras,
   TAMANHO_MINIMO_TOQUE,
   tipografia,
@@ -162,15 +163,15 @@ export function CompararScreen({ navigation }) {
         ]}
       >
         <View style={styles.iconeCameraRapida}>
-          <Ionicons name="scan-outline" size={20} color={cores.textoClaro} />
+          <Ionicons name="scan-outline" size={22} color={cores.verdeNoite} />
         </View>
         <View style={styles.blocoTextoCameraRapida}>
           <Text style={styles.tituloCameraRapida}>Reconhecer produto pela câmera</Text>
           <Text style={styles.subtituloCameraRapida}>
-            Destaque a embalagem ou leia o código para comparar preços
+            Destaque a embalagem ou leia o código e pague menos
           </Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color={cores.primaria} />
+        <Ionicons name="chevron-forward" size={18} color={cores.amareloOferta} />
       </Pressable>
 
       <ResumoOrcamento
@@ -467,11 +468,11 @@ const styles = StyleSheet.create({
   },
   pilulaNuvemConectado: {
     backgroundColor: cores.sucessoClaro,
-    borderColor: '#C5E9D0',
+    borderColor: cores.sucessoBorda,
   },
   pilulaNuvemErro: {
     backgroundColor: cores.erroClaro,
-    borderColor: '#F5C2C2',
+    borderColor: cores.erroBorda,
   },
   barraPressionada: {
     opacity: 0.85,
@@ -497,21 +498,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: espacamentos.md,
-    backgroundColor: cores.superficie,
+    backgroundColor: cores.primaria,
     borderRadius: bordas.grande,
-    borderWidth: 1,
-    borderColor: cores.primaria,
     paddingHorizontal: espacamentos.md,
-    paddingVertical: espacamentos.sm,
+    paddingVertical: espacamentos.md,
     marginBottom: espacamentos.sm,
-    minHeight: 56,
-    ...sombras.cartao,
+    minHeight: 64,
+    ...sombras.flutuante,
   },
   iconeCameraRapida: {
-    width: 38,
-    height: 38,
-    borderRadius: bordas.media,
-    backgroundColor: cores.primaria,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: cores.amareloOferta,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -519,20 +518,22 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   tituloCameraRapida: {
-    fontSize: tipografia.pequeno,
+    fontSize: tipografia.corpo,
     fontWeight: '800',
-    color: cores.texto,
+    letterSpacing: -0.2,
+    color: cores.textoClaro,
   },
   subtituloCameraRapida: {
-    fontSize: 11,
-    color: cores.textoSecundario,
-    marginTop: 1,
+    fontSize: 12,
+    color: cores.hortela,
+    marginTop: 2,
+    fontWeight: '500',
   },
   blocoCabecalhoNotificacoes: {
     backgroundColor: cores.superficie,
     borderRadius: bordas.grande,
     borderWidth: 1,
-    borderColor: cores.bordaSuave,
+    borderColor: cores.borda,
     padding: espacamentos.md,
     marginBottom: espacamentos.sm,
     gap: espacamentos.xs,
@@ -579,7 +580,7 @@ const styles = StyleSheet.create({
     borderRadius: bordas.pilula,
     backgroundColor: cores.erroClaro,
     borderWidth: 1,
-    borderColor: '#F5C2C2',
+    borderColor: cores.erroBorda,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -632,7 +633,7 @@ const styles = StyleSheet.create({
     borderRadius: bordas.grande,
     borderWidth: 1,
     borderLeftWidth: 4,
-    borderColor: cores.bordaSuave,
+    borderColor: cores.borda,
     padding: espacamentos.md,
     marginBottom: espacamentos.sm,
     gap: 6,
@@ -642,7 +643,7 @@ const styles = StyleSheet.create({
     borderLeftColor: cores.erro,
   },
   cartaoQueda: {
-    borderLeftColor: cores.sucesso,
+    borderLeftColor: cores.amareloOferta,
   },
   topoNotificacao: {
     flexDirection: 'row',
@@ -661,21 +662,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: cores.primariaClara,
-    paddingHorizontal: 8,
+    backgroundColor: cores.hortela,
+    paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: bordas.pilula,
   },
   textoSeloMes: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
     color: cores.primariaEscura,
   },
   seloVariacao: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: bordas.pilula,
   },
@@ -683,7 +684,7 @@ const styles = StyleSheet.create({
     backgroundColor: cores.erroClaro,
   },
   seloVariacaoQueda: {
-    backgroundColor: cores.sucessoClaro,
+    backgroundColor: cores.amareloOfertaClaro,
   },
   textoSeloVariacao: {
     fontSize: 11,
@@ -727,7 +728,7 @@ const styles = StyleSheet.create({
   },
   comparativoValores: {
     fontSize: tipografia.micro,
-    fontWeight: '700',
+    ...estilosTipografia.preco,
     color: cores.texto,
     flex: 1,
   },

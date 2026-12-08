@@ -9,7 +9,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { bordas, cores, espacamentos, sombras, tipografia } from '../theme';
+import { bordas, cores, espacamentos, estilosTipografia, sombras, tipografia } from '../theme';
 import {
   calcularAcumuladoAnual,
   calcularResumoMensal,
@@ -71,7 +71,7 @@ export function ResumoOrcamento({
 
       {totalProdutosEmAlta > 0 ? (
         <View style={styles.bannerAlta}>
-          <Ionicons name="warning-outline" size={15} color={cores.destaque} />
+          <Ionicons name="trending-up" size={15} color={cores.erro} />
           <Text style={styles.textoBannerAlta}>
             {totalProdutosEmAlta}{' '}
             {totalProdutosEmAlta === 1
@@ -89,10 +89,10 @@ const styles = StyleSheet.create({
     backgroundColor: cores.superficie,
     borderRadius: bordas.grande,
     paddingHorizontal: espacamentos.md,
-    paddingVertical: espacamentos.sm,
+    paddingVertical: espacamentos.md,
     marginBottom: espacamentos.sm,
     borderWidth: 1,
-    borderColor: cores.bordaSuave,
+    borderColor: cores.borda,
     ...sombras.cartao,
   },
   gradeGastos: {
@@ -125,16 +125,16 @@ const styles = StyleSheet.create({
     color: cores.textoSecundario,
   },
   valorMes: {
-    fontSize: 19,
-    fontWeight: '800',
+    fontSize: 20,
+    ...estilosTipografia.preco,
     color: cores.primaria,
-    marginTop: 1,
+    marginTop: 2,
   },
   valorAno: {
-    fontSize: 19,
-    fontWeight: '800',
+    fontSize: 20,
+    ...estilosTipografia.preco,
     color: cores.texto,
-    marginTop: 1,
+    marginTop: 2,
   },
   detalheBloco: {
     fontSize: 11,
@@ -151,15 +151,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: cores.destaqueClaro,
+    backgroundColor: cores.erroClaro,
+    borderWidth: 1,
+    borderColor: cores.erroBorda,
     paddingHorizontal: espacamentos.sm,
-    paddingVertical: 6,
-    borderRadius: bordas.pequena,
+    paddingVertical: 7,
+    borderRadius: bordas.media,
   },
   textoBannerAlta: {
     flex: 1,
-    fontSize: 11,
+    fontSize: 12,
     color: cores.texto,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });

@@ -29,6 +29,7 @@ import {
   bordas,
   cores,
   espacamentos,
+  estilosTipografia,
   sombras,
   TAMANHO_MINIMO_TOQUE,
   tipografia,
@@ -269,16 +270,25 @@ export function DetalheProdutoScreen({ route, navigation }) {
                   {produto.marca ? <Text style={styles.marca}>{produto.marca}</Text> : null}
                 </View>
 
-                {prefixoMes ? (
-                  <View style={styles.seloPeriodo}>
-                    <Ionicons name="calendar-outline" size={12} color={cores.primaria} />
-                    <Text style={styles.textoSeloPeriodo}>
-                      {mostrarHistoricoGeral
-                        ? 'Todos os meses'
-                        : formatarMesAnoLegivel(prefixoMes)}
+                <View style={styles.blocoSelosTopo}>
+                  <View style={styles.seloMercados}>
+                    <Text style={styles.textoSeloMercados}>
+                      {produto.totalMercados}{' '}
+                      {produto.totalMercados === 1 ? 'mercado' : 'mercados'}
                     </Text>
                   </View>
-                ) : null}
+
+                  {prefixoMes ? (
+                    <View style={styles.seloPeriodo}>
+                      <Ionicons name="calendar-outline" size={11} color={cores.primariaEscura} />
+                      <Text style={styles.textoSeloPeriodo}>
+                        {mostrarHistoricoGeral
+                          ? 'Todos os meses'
+                          : formatarMesAnoLegivel(prefixoMes)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
               </View>
 
               {produto.codigoBarras ? (
@@ -289,15 +299,22 @@ export function DetalheProdutoScreen({ route, navigation }) {
               ) : null}
 
               <View style={styles.destaqueResumo}>
-                <Ionicons name="trophy" size={20} color={cores.sucesso} />
                 <View style={styles.blocoTextoResumo}>
-                  <Text style={styles.rotuloMelhor}>Melhor preço encontrado</Text>
-                  <Text style={styles.valorMelhor}>
-                    {formatarReais(produto.melhorCompra.precoBase)} / {produto.unidadeBase}
+                  <Text style={styles.rotuloMelhor} numberOfLines={1}>
+                    {produto.melhorCompra.mercado}
                   </Text>
                   <Text style={styles.detalheMelhor}>
-                    {formatarReais(produto.melhorCompra.preco)} ({produto.melhorCompra.conteudo}{' '}
-                    {produto.melhorCompra.unidade}) em {produto.melhorCompra.mercado}
+                    Mais barato · {formatarDataBR(produto.melhorCompra.data)} ·{' '}
+                    {produto.melhorCompra.conteudo} {produto.melhorCompra.unidade}
+                  </Text>
+                </View>
+
+                <View style={styles.blocoValorMelhor}>
+                  <Text style={styles.valorMelhor}>
+                    {formatarReais(produto.melhorCompra.preco)}
+                  </Text>
+                  <Text style={styles.valorBaseMelhor}>
+                    {formatarReais(produto.melhorCompra.precoBase)}/{produto.unidadeBase}
                   </Text>
                 </View>
               </View>
@@ -426,39 +443,68 @@ export function DetalheProdutoScreen({ route, navigation }) {
         }
         renderItem={({ item }) => {
           const ehMelhor = item.id === produto.melhorCompra.id;
+          const diferencaVsMelhorPct =
+            !ehMelhor && produto.melhorCompra.precoBase > 0
+              ? Math.round(
+                  ((item.precoBase - produto.melhorCompra.precoBase) /
+                    produto.melhorCompra.precoBase) *
+                    100
+                )
+              : 0;
 
           return (
             <View style={[styles.itemHistorico, ehMelhor && styles.itemMelhor]}>
               <View style={styles.topoItem}>
-                <Text style={styles.mercado}>{item.mercado}</Text>
-                {ehMelhor ? (
-                  <View style={styles.seloMelhor}>
-                    <Text style={styles.textoSeloMelhor}>Melhor preço</Text>
-                  </View>
-                ) : null}
+                <View style={styles.blocoInfoItem}>
+                  <Text style={styles.mercado} numberOfLines={1}>
+                    {item.mercado}
+                  </Text>
+                  <Text style={[styles.subtituloItem, ehMelhor && styles.subtituloItemMelhor]}>
+                    {ehMelhor
+                      ? `Mais barato · ${formatarDataBR(item.data)}`
+                      : formatarDataBR(item.data)}
+                    {!ehMelhor && diferencaVsMelhorPct > 0 ? (
+                      <Text style={styles.diferencaVsMelhor}>
+                        {'  '}+{diferencaVsMelhorPct}% vs. menor
+                      </Text>
+                    ) : null}
+                  </Text>
+                </View>
+
+                <View style={styles.blocoPrecoItem}>
+                  <Text style={[styles.precoPagoItem, ehMelhor && styles.precoPagoItemMelhor]}>
+                    {formatarReais(item.preco)}
+                  </Text>
+                  <Text style={[styles.precoBaseItem, ehMelhor && styles.precoBaseItemMelhor]}>
+                    {formatarReais(item.precoBase)}/{item.unidadeBase} · {item.conteudo} {item.unidade}
+                  </Text>
+                </View>
               </View>
 
-              <Text style={styles.precoBase}>
-                {formatarReais(item.precoBase)} / {item.unidadeBase}
-              </Text>
-
-              <Text style={styles.detalhes}>
-                Pago: {formatarReais(item.preco)} por {item.conteudo} {item.unidade} ·{' '}
-                {formatarDataBR(item.data)}
-              </Text>
-
-              <View style={styles.acoesRegistro}>
+              <View style={[styles.acoesRegistro, ehMelhor && styles.acoesRegistroMelhor]}>
                 <Pressable
                   onPress={() => abrirEdicao(item)}
                   accessibilityRole="button"
                   accessibilityLabel={`Editar registro de ${formatarDataBR(item.data)} em ${item.mercado}`}
                   style={({ pressed }) => [
                     styles.botaoRegistroEditar,
+                    ehMelhor && styles.botaoRegistroEditarMelhor,
                     pressed && styles.botaoPressionado,
                   ]}
                 >
-                  <Ionicons name="create-outline" size={15} color={cores.primaria} />
-                  <Text style={styles.textoRegistroEditar}>Editar</Text>
+                  <Ionicons
+                    name="create-outline"
+                    size={15}
+                    color={ehMelhor ? cores.verdeNoite : cores.primariaEscura}
+                  />
+                  <Text
+                    style={[
+                      styles.textoRegistroEditar,
+                      ehMelhor && styles.textoRegistroEditarMelhor,
+                    ]}
+                  >
+                    Editar
+                  </Text>
                 </Pressable>
 
                 <Pressable
@@ -620,7 +666,7 @@ const styles = StyleSheet.create({
     backgroundColor: cores.superficie,
     borderRadius: bordas.grande,
     borderWidth: 1,
-    borderColor: cores.bordaSuave,
+    borderColor: cores.borda,
     padding: espacamentos.md,
     ...sombras.cartao,
   },
@@ -635,13 +681,28 @@ const styles = StyleSheet.create({
   },
   titulo: {
     fontSize: tipografia.titulo,
-    fontWeight: '800',
-    color: cores.texto,
+    ...estilosTipografia.titulo,
   },
   marca: {
     fontSize: tipografia.corpo,
     color: cores.textoSecundario,
     marginTop: 2,
+    fontWeight: '500',
+  },
+  blocoSelosTopo: {
+    alignItems: 'flex-end',
+    gap: 4,
+  },
+  seloMercados: {
+    backgroundColor: cores.hortela,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: bordas.pilula,
+  },
+  textoSeloMercados: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: cores.primariaEscura,
   },
   seloPeriodo: {
     flexDirection: 'row',
@@ -649,13 +710,13 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: cores.primariaClara,
     paddingHorizontal: espacamentos.sm,
-    paddingVertical: 4,
+    paddingVertical: 3,
     borderRadius: bordas.pilula,
   },
   textoSeloPeriodo: {
     fontSize: 11,
     fontWeight: '700',
-    color: cores.primaria,
+    color: cores.primariaEscura,
   },
   chipEan: {
     flexDirection: 'row',
@@ -667,6 +728,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: espacamentos.sm,
     paddingVertical: 3,
     borderRadius: bordas.pequena,
+    borderWidth: 1,
+    borderColor: cores.bordaSuave,
   },
   codigo: {
     fontSize: tipografia.micro,
@@ -676,9 +739,11 @@ const styles = StyleSheet.create({
   destaqueResumo: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: espacamentos.md,
-    backgroundColor: cores.sucessoClaro,
-    padding: espacamentos.md,
+    backgroundColor: cores.amareloOferta,
+    paddingHorizontal: espacamentos.md,
+    paddingVertical: espacamentos.md,
     borderRadius: bordas.media,
     marginTop: espacamentos.md,
   },
@@ -687,19 +752,30 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   rotuloMelhor: {
-    fontSize: tipografia.micro,
-    fontWeight: '700',
-    color: cores.sucesso,
-  },
-  valorMelhor: {
-    fontSize: tipografia.subtitulo,
+    fontSize: tipografia.corpo,
     fontWeight: '800',
-    color: cores.primaria,
+    color: cores.verdeNoite,
   },
   detalheMelhor: {
-    fontSize: tipografia.pequeno,
-    color: cores.texto,
+    fontSize: tipografia.micro,
+    color: cores.verdeNoite,
     fontWeight: '600',
+    opacity: 0.85,
+  },
+  blocoValorMelhor: {
+    alignItems: 'flex-end',
+  },
+  valorMelhor: {
+    fontSize: 20,
+    ...estilosTipografia.preco,
+    color: cores.verdeNoite,
+  },
+  valorBaseMelhor: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: cores.verdeNoite,
+    opacity: 0.8,
+    fontVariant: ['tabular-nums'],
   },
   gradeMetricas: {
     flexDirection: 'row',
@@ -740,11 +816,11 @@ const styles = StyleSheet.create({
   },
   variacaoAlta: {
     backgroundColor: cores.erroClaro,
-    borderColor: '#F5C2C2',
+    borderColor: cores.erroBorda,
   },
   variacaoQueda: {
     backgroundColor: cores.sucessoClaro,
-    borderColor: '#BCEAC8',
+    borderColor: cores.sucessoBorda,
   },
   textoVariacao: {
     flex: 1,
@@ -754,8 +830,8 @@ const styles = StyleSheet.create({
   },
   botaoAtualizarPreco: {
     marginTop: espacamentos.md,
-    minHeight: TAMANHO_MINIMO_TOQUE,
-    borderRadius: bordas.media,
+    minHeight: TAMANHO_MINIMO_TOQUE + 4,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.primaria,
     flexDirection: 'row',
     alignItems: 'center',
@@ -895,12 +971,12 @@ const styles = StyleSheet.create({
     padding: espacamentos.md,
     marginBottom: espacamentos.sm,
     borderWidth: 1,
-    borderColor: cores.bordaSuave,
+    borderColor: cores.borda,
     ...sombras.cartao,
   },
   itemMelhor: {
-    borderColor: cores.sucesso,
-    borderWidth: 1.5,
+    backgroundColor: cores.amareloOferta,
+    borderColor: cores.amareloOferta,
   },
   topoItem: {
     flexDirection: 'row',
@@ -908,33 +984,49 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: espacamentos.sm,
   },
+  blocoInfoItem: {
+    flex: 1,
+    gap: 2,
+  },
   mercado: {
     fontSize: tipografia.corpo,
-    fontWeight: '700',
-    color: cores.texto,
-    flex: 1,
-  },
-  seloMelhor: {
-    backgroundColor: cores.sucessoClaro,
-    paddingHorizontal: espacamentos.sm,
-    paddingVertical: 3,
-    borderRadius: bordas.pilula,
-  },
-  textoSeloMelhor: {
-    fontSize: tipografia.micro,
-    fontWeight: '700',
-    color: cores.sucesso,
-  },
-  precoBase: {
-    fontSize: tipografia.subtitulo,
     fontWeight: '800',
-    color: cores.primaria,
-    marginTop: espacamentos.xs,
+    color: cores.texto,
   },
-  detalhes: {
-    fontSize: tipografia.pequeno,
+  subtituloItem: {
+    fontSize: tipografia.micro,
     color: cores.textoSecundario,
-    marginTop: 4,
+    fontWeight: '600',
+  },
+  subtituloItemMelhor: {
+    color: cores.verdeNoite,
+    opacity: 0.85,
+  },
+  diferencaVsMelhor: {
+    color: cores.erro,
+    fontWeight: '700',
+  },
+  blocoPrecoItem: {
+    alignItems: 'flex-end',
+  },
+  precoPagoItem: {
+    fontSize: 18,
+    ...estilosTipografia.preco,
+    color: cores.texto,
+  },
+  precoPagoItemMelhor: {
+    color: cores.verdeNoite,
+  },
+  precoBaseItem: {
+    fontSize: 11,
+    color: cores.textoSecundario,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+    marginTop: 1,
+  },
+  precoBaseItemMelhor: {
+    color: cores.verdeNoite,
+    opacity: 0.82,
   },
   acoesRegistro: {
     flexDirection: 'row',
@@ -944,19 +1036,28 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: cores.bordaSuave,
   },
+  acoesRegistroMelhor: {
+    borderTopColor: 'rgba(18, 38, 28, 0.14)',
+  },
   botaoRegistroEditar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: espacamentos.sm,
     paddingVertical: 6,
-    borderRadius: bordas.pequena,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.primariaClara,
+  },
+  botaoRegistroEditarMelhor: {
+    backgroundColor: 'rgba(255, 255, 255, 0.62)',
   },
   textoRegistroEditar: {
     fontSize: tipografia.micro,
     fontWeight: '700',
     color: cores.primariaEscura,
+  },
+  textoRegistroEditarMelhor: {
+    color: cores.verdeNoite,
   },
   botaoRegistroExcluir: {
     flexDirection: 'row',
@@ -964,7 +1065,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: espacamentos.sm,
     paddingVertical: 6,
-    borderRadius: bordas.pequena,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.erroClaro,
   },
   textoRegistroExcluir: {

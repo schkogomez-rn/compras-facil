@@ -20,8 +20,17 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CampoTexto } from '../components/CampoTexto';
+import { LogoCestinha } from '../components/LogoCestinha';
 import { useAuth } from '../context/AuthContext';
-import { bordas, cores, espacamentos, TAMANHO_MINIMO_TOQUE, tipografia } from '../theme';
+import {
+  bordas,
+  cores,
+  espacamentos,
+  estilosTipografia,
+  sombras,
+  TAMANHO_MINIMO_TOQUE,
+  tipografia,
+} from '../theme';
 
 export function LoginScreen({ navigation }) {
   const { entrar, authConfigurado } = useAuth();
@@ -66,14 +75,14 @@ export function LoginScreen({ navigation }) {
           contentContainerStyle={styles.scrollConteudo}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.cabecalho}>
-            <View style={styles.circuloLogo}>
-              <Ionicons name="cart" size={38} color={cores.textoClaro} />
+          <View style={styles.heroMarca}>
+            <LogoCestinha tamanho={64} variante="amarela" />
+            <View style={styles.heroTextoBloco}>
+              <Text style={styles.tituloHero}>Cestinha</Text>
+              <Text style={styles.subtituloHero}>
+                Registre suas compras. Compare os preços. Pague menos no mercado.
+              </Text>
             </View>
-            <Text style={styles.titulo}>Compras Fácil</Text>
-            <Text style={styles.subtitulo}>
-              Entre na sua conta para sincronizar e comparar preços com segurança no Supabase.
-            </Text>
           </View>
 
           {!authConfigurado ? (
@@ -167,30 +176,31 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: espacamentos.xl,
   },
-  cabecalho: {
+  heroMarca: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: espacamentos.xl,
-  },
-  circuloLogo: {
-    width: 76,
-    height: 76,
-    borderRadius: bordas.pilula,
+    gap: espacamentos.md,
     backgroundColor: cores.primaria,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: espacamentos.md,
+    borderRadius: bordas.extraGrande,
+    padding: espacamentos.lg,
+    marginBottom: espacamentos.lg,
+    ...sombras.flutuante,
   },
-  titulo: {
-    fontSize: 26,
+  heroTextoBloco: {
+    flex: 1,
+    gap: 4,
+  },
+  tituloHero: {
+    fontSize: tipografia.display,
     fontWeight: '800',
-    color: cores.texto,
+    letterSpacing: -0.6,
+    color: cores.textoClaro,
   },
-  subtitulo: {
+  subtituloHero: {
     fontSize: tipografia.pequeno,
-    color: cores.textoSecundario,
-    textAlign: 'center',
-    marginTop: espacamentos.xs,
-    lineHeight: 20,
+    color: cores.hortela,
+    lineHeight: 19,
+    fontWeight: '500',
   },
   bannerAviso: {
     flexDirection: 'row',
@@ -213,6 +223,7 @@ const styles = StyleSheet.create({
     padding: espacamentos.lg,
     borderWidth: 1,
     borderColor: cores.borda,
+    ...sombras.cartao,
   },
   caixaErro: {
     flexDirection: 'row',
@@ -230,8 +241,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   botaoPrimario: {
-    minHeight: 50,
-    borderRadius: bordas.media,
+    minHeight: 52,
+    borderRadius: bordas.pilula,
     backgroundColor: cores.primaria,
     flexDirection: 'row',
     alignItems: 'center',
@@ -241,8 +252,8 @@ const styles = StyleSheet.create({
   },
   textoBotaoPrimario: {
     color: cores.textoClaro,
-    fontSize: tipografia.subtitulo,
-    fontWeight: '700',
+    fontSize: tipografia.corpo,
+    ...estilosTipografia.titulo,
   },
   botaoLink: {
     minHeight: TAMANHO_MINIMO_TOQUE,

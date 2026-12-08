@@ -641,56 +641,41 @@ export function RegistrarScreen({ navigation, route }) {
         >
           <View style={styles.blocoScanner}>
             <View style={styles.cabecalhoScanner}>
-              <Text style={styles.tituloSecao}>
-                Câmera inteligente (produto em destaque ou código)
+              <Text style={styles.tituloSecao}>Consulta rápida e cadastrados</Text>
+              <Text style={styles.subtituloSecao}>
+                Os campos abaixo são preenchidos automaticamente pelo Escaneamento
               </Text>
             </View>
 
             <Pressable
-              onPress={() => navigation.navigate('LeitorCodigo', { modoInicial: 'produto' })}
+              onPress={() => setModalCatalogoAberto(true)}
               accessibilityRole="button"
-              accessibilityLabel="Reconhecer produto em destaque usando a câmera com IA"
+              accessibilityLabel={`Ver ${produtosCadastrados.length} produtos cadastrados`}
               style={({ pressed }) => [
-                styles.botaoReconhecerDestaque,
+                styles.botaoCatalogo,
                 pressed && styles.botaoPressionado,
               ]}
             >
-              <View style={styles.iconeDestaqueBotao}>
-                <Ionicons name="sparkles" size={16} color={cores.verdeNoite} />
+              <View style={styles.conteudoEsquerdaCatalogo}>
+                <View style={styles.iconeCatalogo}>
+                  <Ionicons name="list-outline" size={18} color={cores.primariaEscura} />
+                </View>
+                <Text style={styles.textoBotaoCatalogo} numberOfLines={1}>
+                  Ver produtos cadastrados
+                </Text>
               </View>
-              <Text style={styles.textoBotaoCamera}>Reconhecer produto pela câmera</Text>
+
+              <View style={styles.conteudoDireitaCatalogo}>
+                <View style={styles.badgeQtdCatalogo}>
+                  <Text style={styles.textoBadgeQtdCatalogo}>
+                    {produtosCadastrados.length}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={17} color={cores.primariaEscura} />
+              </View>
             </Pressable>
 
-            <View style={styles.linhaBotoesScanner}>
-              <Pressable
-                onPress={() => navigation.navigate('LeitorCodigo', { modoInicial: 'codigo' })}
-                accessibilityRole="button"
-                accessibilityLabel="Abrir leitor de código de barras pela câmera"
-                style={({ pressed }) => [
-                  styles.botaoCodigoBarrasSecundario,
-                  pressed && styles.botaoPressionado,
-                ]}
-              >
-                <Ionicons name="barcode-outline" size={18} color={cores.primariaEscura} />
-                <Text style={styles.textoBotaoCatalogo}>Ler código</Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setModalCatalogoAberto(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Abrir tabela de produtos já cadastrados por código de barras"
-                style={({ pressed }) => [
-                  styles.botaoCatalogo,
-                  pressed && styles.botaoPressionado,
-                ]}
-              >
-                <Ionicons name="list-outline" size={18} color={cores.primariaEscura} />
-                <Text style={styles.textoBotaoCatalogo}>
-                  Cadastrados ({produtosCadastrados.length})
-                </Text>
-              </Pressable>
-            </View>
-
+            <Text style={styles.rotuloCodigoBarras}>Código de barras (EAN)</Text>
             <View style={styles.linhaCodigo}>
               <View style={styles.campoCodigoFlex}>
                 <CampoTexto
@@ -1138,82 +1123,75 @@ const styles = StyleSheet.create({
   },
   cabecalhoScanner: {
     marginBottom: espacamentos.sm,
+    gap: 2,
   },
   tituloSecao: {
-    fontSize: tipografia.pequeno,
+    fontSize: tipografia.corpo,
     fontWeight: '800',
     color: cores.texto,
   },
-  botaoReconhecerDestaque: {
-    minHeight: TAMANHO_MINIMO_TOQUE + 4,
-    paddingHorizontal: espacamentos.md,
-    borderRadius: bordas.pilula,
-    backgroundColor: cores.primaria,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: espacamentos.sm,
-    marginBottom: espacamentos.sm,
-  },
-  iconeDestaqueBotao: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: cores.amareloOferta,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  botaoCodigoBarrasSecundario: {
-    flex: 1,
-    minHeight: TAMANHO_MINIMO_TOQUE,
-    paddingHorizontal: espacamentos.sm,
-    borderRadius: bordas.media,
-    backgroundColor: cores.fundo,
-    borderWidth: 1,
-    borderColor: cores.borda,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  linhaBotoesScanner: {
-    flexDirection: 'row',
-    gap: espacamentos.sm,
-    marginBottom: espacamentos.md,
-  },
-  botaoCamera: {
-    flex: 1,
-    minHeight: TAMANHO_MINIMO_TOQUE,
-    paddingHorizontal: espacamentos.sm,
-    borderRadius: bordas.media,
-    backgroundColor: cores.primaria,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  textoBotaoCamera: {
-    color: cores.textoClaro,
-    fontWeight: '700',
-    fontSize: tipografia.pequeno,
+  subtituloSecao: {
+    fontSize: tipografia.micro,
+    color: cores.textoSecundario,
   },
   botaoCatalogo: {
-    flex: 1,
-    minHeight: TAMANHO_MINIMO_TOQUE,
-    paddingHorizontal: espacamentos.sm,
+    minHeight: TAMANHO_MINIMO_TOQUE + 6,
+    paddingHorizontal: espacamentos.md,
     borderRadius: bordas.media,
     backgroundColor: cores.primariaClara,
     borderWidth: 1,
-    borderColor: cores.primaria,
+    borderColor: cores.sucessoBorda,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: espacamentos.sm,
+    marginBottom: espacamentos.md,
+  },
+  conteudoEsquerdaCatalogo: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espacamentos.sm,
+  },
+  iconeCatalogo: {
+    width: 32,
+    height: 32,
+    borderRadius: bordas.pequena,
+    backgroundColor: cores.hortela,
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
   },
   textoBotaoCatalogo: {
+    flex: 1,
     color: cores.primariaEscura,
-    fontWeight: '700',
+    fontWeight: '800',
     fontSize: tipografia.pequeno,
+  },
+  conteudoDireitaCatalogo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  badgeQtdCatalogo: {
+    minWidth: 28,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: bordas.pilula,
+    backgroundColor: cores.primaria,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  textoBadgeQtdCatalogo: {
+    color: cores.textoClaro,
+    fontSize: 11,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  rotuloCodigoBarras: {
+    fontSize: tipografia.pequeno,
+    fontWeight: '700',
+    color: cores.texto,
+    marginBottom: 6,
   },
   linhaCodigo: {
     flexDirection: 'row',
@@ -1224,10 +1202,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   botaoBuscarApi: {
-    minWidth: TAMANHO_MINIMO_TOQUE,
-    minHeight: TAMANHO_MINIMO_TOQUE,
+    minWidth: TAMANHO_MINIMO_TOQUE + 2,
+    minHeight: TAMANHO_MINIMO_TOQUE + 2,
     borderRadius: bordas.media,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: cores.primaria,
     backgroundColor: cores.primariaClara,
     alignItems: 'center',
